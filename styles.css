@@ -589,3 +589,14 @@ body.running #chatPane{bottom:calc(84px + env(safe-area-inset-bottom,0px));heigh
   .extab td:first-child .in{min-width:84px}
   .extab tfoot .muted{display:block}
 }
+.xs-name{font:600 15px/1.3 var(--sans)!important;color:var(--heading);border-color:transparent!important;background:none!important;padding-left:0!important;max-width:340px;width:100%}
+.extab tr.xp-h td{padding-top:14px;border-bottom:0}
+.extab tr.xp-h .in{font-weight:600;color:var(--heading);max-width:260px;width:100%}
+.extab tr.xp-c td:first-child{padding-left:22px}
+.extab tr.xp-c td:first-child .in{width:100%}
+.extab tr.xp-t td,.extab tfoot td{font-weight:500}
+.extab tfoot tr{border-top:1px solid var(--line-strong)}
+@media (max-width:700px){.extab tr.xp-c td:first-child{padding-left:10px}}
+.form.exf{grid-template-columns:minmax(0,1.4fr) minmax(0,130px) minmax(0,2fr) auto}
+@media (max-width:700px){.form.exf{grid-template-columns:1fr}}
+@media (max-width:700px){.extab tr.xp-h .in{max-width:150px}}
