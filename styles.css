@@ -578,3 +578,14 @@ body.running #chatPane{bottom:calc(84px + env(safe-area-inset-bottom,0px));heigh
   body.running #chatPane{bottom:0;height:auto}
 }
 @media (prefers-reduced-motion:reduce){.cm.typing i{animation:none;opacity:.7}}
+
+/* Terminal exams */
+.extab .in{height:30px}
+.extab tfoot td{font-weight:500}
+@media (max-width:700px){
+  .extab th,.extab td{padding-left:3px;padding-right:3px}
+  .extab th{font-size:11px}
+  .extab .in.num{width:54px!important;padding-left:6px;padding-right:4px}
+  .extab td:first-child .in{min-width:84px}
+  .extab tfoot .muted{display:block}
+}

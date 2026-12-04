@@ -42,7 +42,7 @@ const DEFAULT_SETTINGS={name:'',goal:14,focusLen:45,readMin:15,paperMin:15,prepM
 const DEFAULT_SUBJECTS=[['Mathematics'],['Physics'],['Chemistry'],['Biology'],['English'],['History'],['Computer Science']].map(([n],i)=>({id:uid(),name:n,color:PALETTE[i]}));
 function emptyState(name){
   return {v:2,sample:false,settings:{...DEFAULT_SETTINGS,name:name||''},subjects:DEFAULT_SUBJECTS.map(s=>({...s,id:uid()})),
-    classes:[],holidays:[],tasks:[],tests:[],events:[],doneBlocks:[],log:[],revision:[],dayRules:{}};
+    classes:[],holidays:[],tasks:[],tests:[],events:[],doneBlocks:[],log:[],revision:[],exams:[],dayRules:{}};
 }
 function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function exampleState(name){
@@ -74,7 +74,7 @@ function exampleState(name){
   const rv={math:['Differentiation','Integration','Sequences and series','Vectors'],phys:['Kinematics',"Newton's laws",'Waves'],chem:['Mole concept','Bonding','Organic nomenclature'],eng:['Jane Eyre: themes','Essay structure']};
   const revision=[];for(const s in rv)rv[s].forEach((topic,i)=>revision.push({id:uid(),subject:s,topic,done:i<2}));
   const holidays=[{id:uid(),name:'Mid-term break',start:D(12),end:D(15)}];
-  return {v:2,sample:true,settings:{...DEFAULT_SETTINGS,name:name||'',hoursSet:true},subjects,classes,holidays,tasks,tests,events,doneBlocks:[],log,revision};
+  return {v:2,sample:true,settings:{...DEFAULT_SETTINGS,name:name||'',hoursSet:true},subjects,classes,holidays,tasks,tests,events,doneBlocks:[],log,revision,exams:[]};
 }
 function mergeSubjects(st){
   const map={};
@@ -95,7 +95,7 @@ function normalize(o){
   if(!o||typeof o!=='object')return null;
   const base=emptyState('');
   const s={...base,...o,settings:{...DEFAULT_SETTINGS,...(o.settings||{})}};
-  for(const k of ['subjects','classes','holidays','tasks','tests','events','doneBlocks','log','revision'])if(!Array.isArray(s[k]))s[k]=[];
+  for(const k of ['subjects','classes','holidays','tasks','tests','events','doneBlocks','log','revision','exams'])if(!Array.isArray(s[k]))s[k]=[];
   s.events=s.events.filter(e=>e.kind!=='study'); // v1 hand-made study sessions are now planned automatically
   s.log.forEach(l=>{if(!l.id)l.id=uid()});
   delete s.free;delete s.freeDefault;
@@ -514,7 +514,7 @@ function markBlock(key,on,actual,obj){
 /* =========================================================
    Navigation
    ========================================================= */
-const VIEWS=[['dashboard','Dashboard','dash'],['timetable','Timetable','week'],['tasks','Homework','tasks'],['tests','Tests','test'],['calendar','Calendar','cal'],['focus','Focus','focus'],['progress','Progress','prog']];
+const VIEWS=[['dashboard','Dashboard','dash'],['timetable','Timetable','week'],['tasks','Homework','tasks'],['tests','Tests','test'],['exams','Terminal exams','grade'],['calendar','Calendar','cal'],['focus','Focus','focus'],['progress','Progress','prog']];
 const VIEWS_B=[['settings','Settings','set'],['integrations','Integrations','int']];
 function currentView(){const h=(location.hash||'').replace('#','');if(h==='holidays')return 'timetable';return [...VIEWS,...VIEWS_B].some(v=>v[0]===h)?h:'dashboard'}
 function renderNav(v){
@@ -1077,6 +1077,136 @@ function vTests(){
 }
 
 /* =========================================================
+   Terminal exams: predicted and actual marks
+   ========================================================= */
+const exNum=v=>{if(v===''||v==null)return null;const n=+v;return isFinite(n)?n:null};
+const exFmt=n=>n==null?'':String(Math.round(n*10)/10);
+const exPct=(a,b)=>b?Math.round(a/b*1000)/10:null;
+function exSum(papers,key){
+  const has=papers.filter(p=>p[key]!=null);if(!has.length)return null;
+  const val=has.reduce((s,p)=>s+p[key],0),withMax=has.every(p=>p.max>0);
+  return {val,max:withMax?has.reduce((s,p)=>s+p.max,0):null,n:has.length};
+}
+function exGap(papers){const both=papers.filter(p=>p.pred!=null&&p.act!=null);return both.length?both.reduce((s,p)=>s+p.act-p.pred,0):null}
+const exGapTxt=g=>g==null?'':`<span class="${g<0?'red':g>0?'ok':''}" style="font-size:inherit">${g>0?'+':''}${exFmt(g)}</span>`;
+const exTot=t=>t?`${exFmt(t.val)}${t.max?`<span class="muted"> / ${exFmt(t.max)} · ${exPct(t.val,t.max)}%</span>`:''}`:'<span class="muted">–</span>';
+function exOverall(){
+  const all=S.exams.flatMap(x=>x.papers).filter(p=>p.max>0);
+  const pct=k=>{const h=all.filter(p=>p[k]!=null);const m=h.reduce((s,p)=>s+p.max,0);return m?exPct(h.reduce((s,p)=>s+p[k],0),m):null};
+  const both=all.filter(p=>p.pred!=null&&p.act!=null),bm=both.reduce((s,p)=>s+p.max,0);
+  return {pred:pct('pred'),act:pct('act'),gap:bm?exPct(both.reduce((s,p)=>s+p.act-p.pred,0),bm):null,
+    done:S.exams.filter(x=>x.papers.some(p=>p.act!=null)).length};
+}
+function exOverviewHTML(){const o=exOverall(),f=v=>v==null?'–':v+'%';
+  return `<div><dt>Subjects</dt><dd>${S.exams.length}</dd></div><div><dt>Predicted</dt><dd>${f(o.pred)}</dd></div><div><dt>Actual</dt><dd>${f(o.act)}</dd></div>
+    <div><dt>Actual vs predicted</dt><dd class="${o.gap<0?'red':''}">${o.gap==null?'–':(o.gap>0?'+':'')+o.gap+' pts'}</dd></div><div><dt>Results in</dt><dd>${o.done}<span class="of"> of ${S.exams.length}</span></dd></div>`}
+function exFootHTML(x){return `<td class="title">Total</td><td></td><td class="num">${exTot(exSum(x.papers,'pred'))}</td><td class="num">${exTot(exSum(x.papers,'act'))}</td><td class="num r">${exGapTxt(exGap(x.papers))}</td><td></td>`}
+function exRefresh(x){
+  const ov=$('#exov');if(ov)ov.innerHTML=exOverviewHTML();
+  const ft=$('#xt-'+x.id);if(ft)ft.innerHTML=exFootHTML(x);
+  for(const p of x.papers){const g=$('#xg-'+p.id);if(g)g.innerHTML=exGapTxt(p.pred!=null&&p.act!=null?p.act-p.pred:null)}
+}
+
+/* Reading "Subject | Prediction | Actual" rows, including cells like
+   "Theory 37/45 practical 45/50" or "1st answer - 20  2nd answer - 15". */
+function exParseCell(t){
+  const out=[],re=/((?:\d+(?:st|nd|rd|th)\s+)?[A-Za-z][A-Za-z .&]*?)?\s*[-–:=]?\s*(\d+(?:\.\d+)?)\s*(?:%|(?:\/|out of)\s*(\d+(?:\.\d+)?))?/gi;
+  let m;const s=String(t??'');
+  while((m=re.exec(s))){const name=(m[1]||'').replace(/\s+/g,' ').trim();out.push({name:name?name[0].toUpperCase()+name.slice(1):'',val:+m[2],max:m[3]?+m[3]:null})}
+  return out;
+}
+function exParseRows(rows){
+  rows=rows.map(r=>r.map(c=>String(c??'').trim()));
+  let h=rows.findIndex(r=>r.some(c=>/^subject/i.test(c))&&r.some(c=>/pred|expect|target/i.test(c)));
+  let cs=0,cp=1,ca=2;
+  if(h>=0){const r=rows[h];cs=r.findIndex(c=>/^subject/i.test(c));cp=r.findIndex(c=>/pred|expect|target/i.test(c));ca=r.findIndex(c=>/actual|result|got|score/i.test(c))}
+  const list=[];
+  for(const r of rows.slice(h+1)){
+    const name=(r[cs]||'').replace(/\s+/g,' ').trim();
+    if(!name||name.length>40||/^(total|subject)/i.test(name)||/^\d+$/.test(name))continue;
+    const pr=exParseCell(r[cp]),ac=ca>=0?exParseCell(r[ca]):[];
+    const papers=[],key=p=>p.name.toLowerCase();
+    const n=Math.max(pr.length,ac.length);
+    for(let i=0;i<n;i++){
+      const a=pr[i],b=a&&a.name?ac.find(z=>key(z)===key(a))||(!ac[i]?.name?ac[i]:null):ac[i];
+      const nm=(a&&a.name)||(b&&b.name)||(n>1?`Paper ${i+1}`:'Paper 1');
+      papers.push({name:nm,max:(a&&a.max)||(b&&b.max)||null,pred:a?a.val:null,act:b?b.val:null});
+    }
+    for(const b of ac)if(b.name&&!papers.some(p=>p.name.toLowerCase()===key(b)))papers.push({name:b.name,max:b.max,pred:null,act:b.val});
+    if(!papers.length)papers.push({name:'Paper 1',max:null,pred:null,act:null});
+    list.push({subject:name,papers});
+  }
+  return list;
+}
+function exMerge(list){
+  let added=0,updated=0;
+  for(const it of list){
+    let x=S.exams.find(e=>e.subject.toLowerCase()===it.subject.toLowerCase());
+    if(!x){S.exams.push({id:uid(),subject:it.subject,papers:it.papers.map(p=>({id:uid(),...p}))});added++;continue}
+    let ch=false;
+    for(const p of it.papers){
+      let q=x.papers.find(z=>z.name.toLowerCase()===p.name.toLowerCase());
+      if(!q&&x.papers.length===1&&it.papers.length===1)q=x.papers[0];
+      if(!q){if(p.pred!=null||p.act!=null){x.papers.push({id:uid(),...p});ch=true}continue}
+      for(const k of ['max','pred','act'])if(p[k]!=null&&q[k]!==p[k]){q[k]=p[k];ch=true}
+    }
+    if(ch)updated++;
+  }
+  return {added,updated};
+}
+async function runExImport(kind,payload){
+  ui.exBusy=true;ui.exMsg='';render();
+  try{
+    const rows=kind==='link'?await fetchGoogleSheet(payload):parseDelimited(payload);
+    const list=exParseRows(rows);
+    if(!list.length)ui.exMsg='No subjects found. The sheet needs a Subject column, with predictions in the next column and actual marks after that.';
+    else{if(kind==='link')S.examSheet=payload;const r=exMerge(list);touch();
+      ui.exMsg=`${r.added?`Added ${r.added} ${r.added===1?'subject':'subjects'}`:''}${r.added&&r.updated?', ':''}${r.updated?`updated ${r.updated}`:''}${!r.added&&!r.updated?'Everything is already up to date':''}. Marks typed here are kept unless the sheet has a newer number for them.`;
+      ui.exImport=false}
+  }catch(err){
+    ui.exMsg=kind==='link'&&err.message==='access'?'That sheet could not be opened. In Google Sheets choose Share → General access → Anyone with the link (Viewer) and try again, or use Paste cells.':
+      kind==='link'?'That does not look like a Google Sheets link.':'Those cells could not be read.'}
+  ui.exBusy=false;render();
+}
+function vExams(){
+  const tab=ui.exTab||'link',showImp=!S.exams.length||ui.exImport;
+  const subs=S.subjects.map(s=>s.name).filter(n=>!S.exams.some(x=>x.subject.toLowerCase()===n.toLowerCase()));
+  const inp=(x,p,f,type,extra='')=>`<input class="in ${type==='number'?'num':''}" ${type==='number'?'type="number" min="0" step="0.5" inputmode="decimal"':''} data-xp="${x.id}|${p.id}|${f}" value="${esc(type==='number'?exFmt(p[f]):p[f])}" ${extra}>`;
+  const card=x=>`<section class="sec">
+    <div class="sh"><h2 style="flex:1 1 auto"><input class="in" data-xs="${x.id}" value="${esc(x.subject)}" aria-label="Subject name" style="font:600 15px/1.3 var(--sans);color:var(--heading);border-color:transparent;background:none;padding-left:0;max-width:340px;width:100%"></h2>
+      <span class="aside"><button class="btn ghost sm" data-act="ex-addp" data-id="${x.id}" style="padding:0">+ Add paper</button></span></div>
+    <div class="tw"><table class="extab"><thead><tr><th>Paper</th><th style="width:96px">Out of</th><th style="width:150px">Predicted</th><th style="width:150px">Actual</th><th class="r" style="width:100px">Difference</th><th style="width:40px"></th></tr></thead>
+    <tbody>${x.papers.map(p=>`<tr><td>${inp(x,p,'name','text','aria-label="Paper name" style="width:100%"')}</td>
+      <td>${inp(x,p,'max','number','aria-label="Out of" placeholder="–" style="width:80px"')}</td>
+      <td>${inp(x,p,'pred','number','aria-label="Predicted mark" style="width:90px"')}</td>
+      <td>${inp(x,p,'act','number','aria-label="Actual mark" placeholder="–" style="width:90px"')}</td>
+      <td class="num r" id="xg-${p.id}">${exGapTxt(p.pred!=null&&p.act!=null?p.act-p.pred:null)}</td>
+      <td class="r"><span class="rowact"><button class="icon" data-act="ex-delp" data-id="${x.id}" data-p="${p.id}" aria-label="Remove paper">${ic('del')}</button></span></td></tr>`).join('')}</tbody>
+    ${x.papers.length?`<tfoot><tr id="xt-${x.id}" style="border-top:1px solid var(--line-strong)">${exFootHTML(x)}</tr></tfoot>`:''}</table></div>
+    <div style="padding:8px 0 4px">${ui.confirm==='ex-'+x.id?`<button class="btn danger sm" data-act="ex-del" data-id="${x.id}">Confirm: delete ${esc(x.subject)}</button> <button class="btn sec2 sm" data-act="confirm" data-c="">Cancel</button>`:`<button class="btn ghost sm" style="padding:0" data-act="confirm" data-c="ex-${x.id}">Delete subject</button>`}</div>
+  </section>`;
+  const imp=`<section class="sec" style="border:0">
+    <div class="sh"><h2>Import from Google Sheets</h2><span class="aside">${S.exams.length?`<button class="btn ghost sm" style="padding:0" data-act="ex-imp" data-v="0">Close</button>`:'Reads Subject, Prediction and Actual columns'}</span></div>
+    <div class="seg" role="tablist" style="margin-bottom:12px">${[['link','Google Sheets link'],['paste','Paste cells']].map(([k,l])=>`<button type="button" role="tab" aria-selected="${tab===k}" data-act="extab" data-t="${k}" class="${tab===k?'on':''}">${l}</button>`).join('')}</div>
+    ${tab==='link'?`<form class="toolbar" id="exLink" style="padding:0"><label class="field q"><span>Link to the predictions sheet. It must be shared as Anyone with the link can view.</span><input class="in" id="ex-url" type="url" required value="${esc(S.examSheet||'')}" placeholder="https://docs.google.com/spreadsheets/d/…"></label><button class="btn" type="submit" ${ui.exBusy?'disabled':''}>${ui.exBusy?'Reading…':'Import'}</button></form>`
+    :`<div style="display:flex;flex-direction:column;gap:8px"><label class="field"><span>In Google Sheets, select the table, copy it (Ctrl+C or ⌘C) and paste it here</span><textarea class="in" id="exPaste" rows="6" style="font-family:var(--sans);font-size:13px" placeholder="Subject	Prediction	Actual&#10;Physics	105&#10;ICT	Theory 37/45 practical 45/50"></textarea></label><div><button class="btn" data-act="ex-paste" ${ui.exBusy?'disabled':''}>${ui.exBusy?'Reading…':'Import'}</button></div></div>`}
+    <p class="muted" style="font-size:12.5px;margin:10px 0 0">Cells like “Theory 37/45 practical 45/50” become separate papers with their totals. Importing again later fills in new numbers without removing anything.</p>
+  </section>`;
+  return `<div class="phead"><div><h1>Terminal exams</h1><div class="sub">Write down the mark you expect on each paper straight after the exam, then add the real mark when results come back. The difference shows where your feel for a paper was too high or too low.</div></div>
+    <dl class="overview num" id="exov">${exOverviewHTML()}</dl></div>
+  ${ui.exMsg?`<div class="warn" style="margin-top:14px;border:0"><span>${esc(ui.exMsg)}</span></div>`:''}
+  ${showImp?imp:''}
+  <div class="formhead"><span class="label">Add subject</span>${S.exams.length&&!ui.exImport?`<span style="display:flex;gap:16px">${S.examSheet?`<button class="btn ghost sm" style="padding:0" data-act="ex-sync" ${ui.exBusy?'disabled':''}>${ui.exBusy?'Reading…':'Update from sheet'}</button>`:''}<button class="btn ghost sm" style="padding:0" data-act="ex-imp" data-v="1">Import from Google Sheets</button></span>`:''}</div>
+  <form class="form" id="exForm" autocomplete="off">
+    <label class="field f-title"><span>Subject</span><input class="in" id="xe-sub" required list="xe-subs" placeholder="e.g. Chemistry"><datalist id="xe-subs">${subs.map(n=>`<option value="${esc(n)}">`).join('')}</datalist></label>
+    <label class="field"><span>Papers</span><input class="in" id="xe-papers" placeholder="Paper 2, Paper 4, Paper 6"></label>
+    <label class="field"><span>Each out of</span><input class="in num" type="number" min="1" step="1" id="xe-max" placeholder="Optional"></label>
+    <div class="acts"><button class="btn" type="submit">Add</button></div>
+  </form>
+  ${S.exams.map(card).join('')||'<div class="empty">No subjects yet. Import your predictions sheet above, or add subjects one at a time.</div>'}`;
+}
+
+/* =========================================================
    Calendar
    ========================================================= */
 function gridRange(){
@@ -1379,8 +1509,8 @@ function downloadText(name,txt,type){const b=new Blob([txt],{type});const a=docu
    Render
    ========================================================= */
 const ui={taskF:{subject:'all',status:'open',q:''},sort:{key:'due',dir:1},editTask:null,selEvent:null,confirm:null,flash:null,pick:{cls:[1]},
-  calView:(window.matchMedia&&matchMedia('(max-width:700px)').matches)?'day':'week',calDate:null,newEv:null,preview:null,impTab:'link',impMsg:'',impBusy:false,impUrl:'',holTab:'paste',holMsg:'',holBusy:false,holPreview:null};
-const VFN={dashboard:vDashboard,timetable:vTimetable,tasks:vTasks,tests:vTests,calendar:vCalendar,focus:vFocus,progress:vProgress,settings:vSettings,integrations:vIntegrations};
+  calView:(window.matchMedia&&matchMedia('(max-width:700px)').matches)?'day':'week',calDate:null,newEv:null,preview:null,impTab:'link',impMsg:'',impBusy:false,impUrl:'',holTab:'paste',holMsg:'',holBusy:false,holPreview:null,exTab:'link',exMsg:'',exBusy:false,exImport:false};
+const VFN={dashboard:vDashboard,timetable:vTimetable,tasks:vTasks,tests:vTests,exams:vExams,calendar:vCalendar,focus:vFocus,progress:vProgress,settings:vSettings,integrations:vIntegrations};
 let lastView=null;
 function render(){
   if(!S)return;
@@ -1407,7 +1537,7 @@ function startApp(){
   F.len=+S.settings.focusLen||45;F.remaining=F.len*60000;
   planVersion++;lastView=null;chatLoad();render();
 }
-window.addEventListener('hashchange',()=>{if(!S||/access_token|type=/.test(location.hash))return;ui.selEvent=null;if(currentView()!=='calendar')ui.newEv=null;ui.confirm=null;ui.editTask=null;closeMenu();render()});
+window.addEventListener('hashchange',()=>{if(!S||/access_token|type=/.test(location.hash))return;ui.selEvent=null;if(currentView()!=='calendar')ui.newEv=null;ui.confirm=null;ui.exMsg='';ui.exImport=false;ui.editTask=null;closeMenu();render()});
 function closeMenu(){$('#side').classList.remove('open');$('.scrim').classList.remove('open')}
 
 /* =========================================================
@@ -1468,7 +1598,14 @@ document.addEventListener('click',e=>{
     case 'mark-done':{const t=S.tasks.find(x=>x.id===id);if(t){t.done=true;touch()}F.doneTask=null;F.msg='Homework marked as finished.';render();break}
     case 'del-rev':e.preventDefault();S.revision=S.revision.filter(x=>x.id!==id);touch();render();break;
     case 'confirm':ui.confirm=a.dataset.c||null;render();break;
-    case 'do-clear':S={...S,sample:false,classes:[],tasks:[],tests:[],events:[],doneBlocks:[],log:[],revision:[]};ui.confirm=null;touch();render();break;
+    case 'extab':ui.exTab=a.dataset.t;ui.exMsg='';render();break;
+    case 'ex-imp':ui.exImport=a.dataset.v==='1';ui.exMsg='';render();break;
+    case 'ex-paste':runExImport('paste',$('#exPaste').value);break;
+    case 'ex-sync':if(S.examSheet)runExImport('link',S.examSheet);break;
+    case 'ex-addp':{const x=S.exams.find(z=>z.id===id);if(x){const pid=uid();x.papers.push({id:pid,name:`Paper ${x.papers.length+1}`,max:x.papers[0]?.max??null,pred:null,act:null});touch();render();setTimeout(()=>$(`[data-xp="${id}|${pid}|name"]`)?.select(),20)}break}
+    case 'ex-delp':{const x=S.exams.find(z=>z.id===id);if(x){x.papers=x.papers.filter(p=>p.id!==a.dataset.p);touch();render()}break}
+    case 'ex-del':S.exams=S.exams.filter(x=>x.id!==id);ui.confirm=null;touch();render();break;
+    case 'do-clear':S={...S,sample:false,classes:[],tasks:[],tests:[],events:[],doneBlocks:[],log:[],revision:[],exams:[]};ui.confirm=null;touch();render();break;
     case 'do-example':S=exampleState(S.settings.name);ui.confirm=null;touch();render();break;
     case 'del-sub':if(a.hasAttribute('disabled'))break;S.subjects=S.subjects.filter(s=>s.id!==id);S.revision=S.revision.filter(x=>x.subject!==id);touch();render();break;
     case 'dl-bk':downloadText(`quire-backup-${TD()}.json`,JSON.stringify(S,null,1),'application/json');$('#bk-msg').textContent='Backup downloaded.';break;
@@ -1506,6 +1643,9 @@ document.addEventListener('input',e=>{
   const el=e.target;if(!S)return;
   if(el.id==='ef-title'&&ui.newEv){ui.newEv.title=el.value;return}
   if(el.id==='tq'){ui.taskF.q=el.value;$('#tbody').innerHTML=tasksBody();return}
+  if(el.dataset.xp){const[xid,pid,f]=el.dataset.xp.split('|');const x=S.exams.find(z=>z.id===xid),p=x&&x.papers.find(z=>z.id===pid);if(!p)return;
+    if(f==='name')p.name=el.value.trim()||p.name;else{const v=exNum(el.value);p[f]=v==null?null:Math.max(0,v)}save();exRefresh(x);return}
+  if(el.dataset.xs){const x=S.exams.find(z=>z.id===el.dataset.xs);if(x&&el.value.trim()){x.subject=el.value.trim();save()}return}
   if(el.dataset.prep){const p=$('#pp-'+el.dataset.prep);if(p)p.textContent=el.value+'%'}
 });
 ['dragover','dragenter'].forEach(t=>document.addEventListener(t,e=>{const d=e.target.closest&&e.target.closest('#drop');if(d){e.preventDefault();d.classList.add('over')}}));
@@ -1538,6 +1678,12 @@ document.addEventListener('submit',e=>{
     st.studyDay=Math.min(600,Math.max(0,Math.round(+$('#rf-sday').value||0)));st.studyWeekend=Math.min(720,Math.max(0,Math.round(+$('#rf-swe').value||0)));st.maxBlock=n('#rf-block',15,180,45);st.horizon=n('#rf-hor',7,42,21);
     touch();ui.flash='rules';render()}
   if(f.id==='subForm'){const n=$('#nf-name').value.trim();if(!n)return;S.subjects.push({id:uid(),name:n,color:$('#nf-color').value});touch();render()}
+  if(f.id==='exForm'){const name=$('#xe-sub').value.trim();if(!name){f.reportValidity();return}const max=exNum($('#xe-max').value);
+    const names=$('#xe-papers').value.split(',').map(z=>z.trim()).filter(Boolean);
+    const x=S.exams.find(z=>z.subject.toLowerCase()===name.toLowerCase())||(S.exams.push({id:uid(),subject:name,papers:[]}),S.exams[S.exams.length-1]);
+    for(const n of names.length?names:['Paper 1'])if(!x.papers.some(p=>p.name.toLowerCase()===n.toLowerCase()))x.papers.push({id:uid(),name:n,max:max>0?max:null,pred:null,act:null});
+    ui.exMsg='';touch();render()}
+  if(f.id==='exLink'){runExImport('link',$('#ex-url').value.trim())}
   if(f.id==='revForm'){const t=$('#rf-topic').value.trim();if(!t)return;S.revision.push({id:uid(),subject:$('#rf-sub').value,topic:t,done:false});touch();render()}
 });
 document.addEventListener('keydown',e=>{
