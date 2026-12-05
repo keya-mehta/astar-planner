@@ -4,6 +4,10 @@ A grade tracker for up to 10 subjects. Enter completed results and upcoming test
 
 Everyone creates their own account (email + password) and sees only their own grades.
 
+**Terminal Exams** tab: set up each subject's papers and the components inside them (for example Theory /50 and Practical /30), enter the mark you expect on each paper after the exam and the actual mark when results come back. It shows totals per paper and subject, the difference between predicted and actual marks, and the predicted and final grade (A*, A, B …) from each subject's own boundaries. A predictions table can be pasted straight from Google Sheets.
+
+If `config.js` is left empty, the site works without accounts and saves everything in the browser on that device. Fill it in (Part 1 below) to add sign-in and syncing across devices.
+
 The site is three files: `index.html` (the app), `config.js` (your database connection), and `supabase/schema.sql` (database setup). It is hosted for free on GitHub Pages; accounts and data live in a free Supabase project.
 
 ---
