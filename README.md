@@ -1,73 +1,65 @@
-# Quire Study Planner
+# A* Planner
 
-A study planner that fits homework, reading, past papers and test preparation around your classes and the hours you're free.
+A grade tracker for up to 10 subjects. Enter completed results and upcoming tests with their weightage, set each subject's own grade boundaries, and it tells you exactly what you need on every upcoming test to reach your target grade (A* by default), with a what-if calculator, predictions and a test calendar.
 
-## What it does
+Everyone creates their own account (email + password) and sees only their own grades.
 
-- **Timetable**: import your classes from a Google Sheets link, an Excel or CSV file, or cells pasted from Google Sheets. Any layout works. Free time is worked out from your classes and a few simple rules (time to get home, dinner, when you stop for the night).
-- **Homework**: add what's due, when, and how long it will take. The planner splits it into sessions that finish the day before it's due.
-- **Daily habits**: 15 minutes of reading and 15 minutes of past papers every day. Past papers follow the subject of your next test.
-- **Tests**: each test gets a total amount of study, spread over the lead-up and building towards the test. Sciences and maths get 5 hours starting 14 days before, humanities 4 hours from 7 days before, and languages 3 hours from 5 days before. Exams get 50% more. You can change the hours for any test, or the defaults for each subject.
-- **School holidays**: paste the list from a school circular, link a Google Sheet, or upload Excel, CSV or .ics. Holidays have no classes and become full study days in the plan.
-- **Terminal exams**: set up each subject's papers and the components inside each paper (for example Paper 2: Theory /50, Practical /30), then record the mark you expect after the exam and the actual mark when results come back. Totals, percentages and the predicted-vs-actual difference are shown per paper and per subject. Import a predictions sheet from a Google Sheets link (shared as Anyone with the link) or by pasting cells: `Theory 37/45 practical 45/50` becomes one paper with two components, `Paper 2 35/40 Paper 4 30/40` becomes two papers, and **Update from sheet** pulls in new numbers later.
-- **Calendar**: Day and Week views of classes, tests, events and planned sessions, with free time shaded. Click any empty time to add an event on that day: a one-off, every week, a holiday (no classes) or a day away. The plan moves around it.
-- **Study plan**: every day is filled up to a study target (90 minutes on school days, 3 hours on days off, both adjustable). Homework is spread evenly before each deadline, tests get daily prep, and the remaining time goes to revision sessions for the subjects that need it most: the ones with tests coming up, lower readiness, or not studied recently.
-- **Session timers**: every planned session has its own Start button on the dashboard and calendar. A bar along the bottom keeps the timer visible on every page. When it ends, the session is marked done and the time is logged. Focus mode gives a full-screen timer.
-- **Assistant**: the “Ask Quire” button opens a chat. Tell it about changes in plain words (“football Saturday 4 to 6”, “no tuition tomorrow”, “Friday is a holiday”, “biology test on 3 Nov”, “maths homework due Friday, 45 min”) or ask about your plan (“what should I study now?”). Every change is shown for you to confirm, and can be undone. With the assistant service set up (below), it also answers study questions.
-- **Progress**: weekly hours, time per subject, a habit streak and a revision checklist.
-- **Accounts**: email and password sign-in through Supabase. Each student's planner is private and syncs across devices.
+The site is three files: `index.html` (the app), `config.js` (your database connection), and `supabase/schema.sql` (database setup). It is hosted for free on GitHub Pages; accounts and data live in a free Supabase project.
 
-If a piece of work can't fit into your free time, the dashboard says so.
+---
 
-## Timetable CSV format
+## Setup (about 15 minutes, no coding)
 
-```
-Day,Start,End,Subject,Room
-Mon,08:00,08:45,Mathematics,Room 12
-Tue,13:30,14:15,Physics,Lab 2
-```
+### Part 1 — Database and logins (Supabase)
 
-- Days can be written as `Mon`, `Monday` or `1` to `7`, where 1 is Monday.
-- Times can be written as `08:00`, `8.00` or `2pm`.
-- The Room column is optional.
+1. Go to <https://supabase.com> and create an account (GitHub or email sign-up both work).
+2. Click **New project**. Pick any name (for example `astar-planner`), choose a strong database password (you will not need it again, but save it somewhere), choose the region closest to you (for India: **Mumbai**), and create the project. Wait a minute or two for it to finish setting up.
+3. In the left sidebar open **SQL Editor** → **New query**. Open the file `supabase/schema.sql` from this repository, copy everything in it, paste it into the query box and press **Run**. It should say "Success, no rows returned".
+4. In the left sidebar open **Authentication** → **Sign In / Providers** (on some layouts: **Providers**). Make sure **Email** is enabled. Then turn **Confirm email** **off** and save. (With it on, every new person has to click a link in an email before they can log in, and Supabase's free email sending is limited to a few messages per hour.)
+5. Still under **Authentication**, open **URL Configuration**. You will come back here in Part 2 to paste your site address.
+6. In the left sidebar open **Project Settings** → **API**. Keep this tab open; you need two values from it:
+   - **Project URL** (looks like `https://abcdefghijkl.supabase.co`)
+   - **anon public** key under *Project API keys* (a long string starting with `eyJ`)
 
-A ready-made file is in [`timetable-template.csv`](timetable-template.csv).
+### Part 2 — Hosting (GitHub)
 
-## Setting up accounts (once)
+1. Go to <https://github.com> and create an account (or sign in).
+2. Click **New repository** (the **+** at the top right). Name it `astar-planner`, keep it **Public**, do not add a README, and click **Create repository**.
+3. On the empty repository page click **uploading an existing file**. Drag in **all** the files from this folder: `index.html`, `config.js`, `README.md`, `.nojekyll` and the `supabase` folder. Click **Commit changes**.
+4. Open `config.js` in the repository, click the pencil (**Edit this file**), and replace the two placeholder values with your Project URL and anon public key from Part 1 step 6. Keep the quotes. Click **Commit changes**.
+5. Open the repository's **Settings** tab → **Pages** (left sidebar). Under *Build and deployment* set **Source** to **Deploy from a branch**, **Branch** to `main` and folder to `/ (root)`, then **Save**.
+6. After a minute, reload the Pages settings page: it shows your site address, for example `https://YOUR-USERNAME.github.io/astar-planner/`.
+7. Back in Supabase → **Authentication** → **URL Configuration**: set **Site URL** to that address and add it under **Redirect URLs** as well. Save. (This is what makes password-reset links come back to your site.)
 
-1. Create a free project at [supabase.com](https://supabase.com).
-2. In **SQL Editor**, run the contents of [`supabase-setup.sql`](supabase-setup.sql).
-3. In **Authentication → URL Configuration**, set **Site URL** to the address of this site, for example `https://USERNAME.github.io/study-planner/`. This makes the confirmation and password-reset emails link back here.
-4. Copy the **Project URL** and **anon public** key from **Project Settings → API** into [`config.js`](config.js).
+### Part 3 — Use it
 
-Optional: to let people sign in without confirming their email, turn off **Confirm email** under **Authentication → Providers → Email**.
+Open your site address, click **Create account**, and start adding subjects and tests. Share the address with anyone else; each person makes their own login.
 
-If `config.js` is left empty, the site still works, but without accounts. Data is then saved only in the browser on that device.
+---
 
-## Hosting on GitHub Pages
+## Updating the app later
 
-In the repository, go to **Settings → Pages**. Choose **Deploy from a branch**, select `main` and `/ (root)`, then click **Save**. The site appears at `https://USERNAME.github.io/REPOSITORY/` within a minute or two.
+Replace `index.html` in the repository with a newer version (upload it again with the same name). `config.js` and the database stay as they are.
 
-## Files
+## Changing the ten default subjects
 
-| File | Purpose |
-| --- | --- |
-| `index.html` | Page shell |
-| `styles.css` | Design: navy, white, warm off-white and muted gold; square corners and hairline rules |
-| `app.js` | The app, including the planner and sign-in |
-| `config.js` | Supabase connection details |
-| `supabase-setup.sql` | Database table and privacy rules |
-| `timetable-template.csv` | Example timetable to fill in |
+New accounts start with ICT, English Literature, English Language, Business, International Mathematics, Hindi, Physics, Chemistry, Biology and Global Perspectives, all with A* from 90%. Each person can rename, delete or add subjects and change every boundary from inside the app. To change what new accounts start with, edit the `DEFAULT_SUBJECTS` list near the top of the script in `index.html`.
 
-## Turning on study questions in the assistant (optional)
+## How the calculations work
 
-Schedule changes work straight away. To let the assistant answer subject doubts, it needs an AI service. This uses an Anthropic API key, which is billed per message, so it runs on the server and the key never reaches the browser.
+- **Percentage** = marks obtained ÷ maximum marks × 100.
+- **Subject percentage** = Σ(assessment % × weightage) ÷ Σ weightage of completed assessments. A subject becomes weighted as soon as any assessment has a weightage; assessments without one are left out and flagged. With no weightages it is marks-based: total marks ÷ total maximum marks.
+- **Needed on the remaining tests** = (target boundary × total weightage − Σ completed contributions) ÷ remaining weightage. That percentage, scored on every remaining test, finishes the course at the target; each test counts by its weightage. The marks shown for a test are that percentage of its maximum, rounded up to a whole mark. The next test by date is listed first. Above 100% means the target is not achievable (the best possible final percentage is shown instead); at or below 0% means it is already secured.
+- **Grades** use each subject's own boundaries: the highest grade whose minimum is at or below the percentage.
 
-1. Set up accounts first (see above).
-2. Get an API key at [console.anthropic.com](https://console.anthropic.com) (Settings → API keys). Add a small amount of credit and, if you like, a monthly spend limit.
-3. In Supabase, open **Edge Functions → Secrets** and add:
-   - `ANTHROPIC_API_KEY`: your key
-   - `ALLOWED_EMAILS` (recommended): the email addresses allowed to use the assistant, separated by commas, so other people who sign up can't run up charges
-4. Open **Edge Functions → Deploy a new function → Via editor**, name it `assistant`, paste the contents of [`supabase/functions/assistant/index.ts`](supabase/functions/assistant/index.ts) and deploy. Leave **Verify JWT** switched on.
+## Privacy
 
-Once that's done, sign in to the site and the assistant answers study questions too.
+Each account's grades are stored as one row in your Supabase project. The database rules (`supabase/schema.sql`) only allow a signed-in account to read or change its own row; nobody, including other users of the site, can see anyone else's data. The browser also keeps a local copy so the app works offline and syncs when it reconnects.
+
+## Troubleshooting
+
+- **"Almost ready" screen**: `config.js` still has the placeholder values, or the URL/key were pasted with a typo. Both come from Supabase → Project Settings → API.
+- **"Could not reach the server"**: the Project URL in `config.js` is wrong, or the Supabase project is paused (free projects pause after a week without use; open the Supabase dashboard and click **Restore**).
+- **Sign-up says to check your email, but no email arrives**: turn **Confirm email** off (Part 1 step 4), or wait an hour (free email sending is rate-limited).
+- **Password reset link opens a broken page**: set the Site URL and Redirect URL (Part 2 step 7) to your exact site address.
+- **Changes not appearing on another device**: the other device picks them up when its tab is next opened or focused.
