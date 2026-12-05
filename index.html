@@ -402,6 +402,16 @@ details.details > .details-body { padding: 0 22px 22px; }
 .term-table tr.term-paper td { padding-top: 16px; border-bottom: 0; }
 .term-table tr.term-part td:first-child { padding-left: 22px; }
 .term-table tr.term-total td { background: var(--surface-2); }
+.choice-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.choice { position: relative; }
+.choice input { position: absolute; opacity: 0; pointer-events: none; }
+.choice span, .chip-btn { display: inline-block; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-size: .85rem; font-weight: 600; cursor: pointer; color: var(--fg); line-height: 1.2; }
+.choice span:hover, .chip-btn:hover { background: var(--surface-2); }
+.choice input:checked + span, .chip-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); }
+.choice input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
+.term-other { margin-top: 8px; }
+.term-table td .btn { font-family: var(--body); }
+.term-table tbody tr.link td { padding-top: 10px; padding-bottom: 10px; }
 .term-table .term-name { padding: 6px 9px; border-radius: 8px; font-size: .9rem; max-width: 260px; }
 .term-table tr.term-paper .term-name { font-family: var(--display); font-size: 1rem; }
 .term-table .inline-num input.sm { width: 72px; }
@@ -1215,25 +1225,26 @@ function termSummary() {
     ${rows.map(({ s, r }) => `<tr><td><span class="row" style="gap:6px;flex-wrap:nowrap"><span class="dot" style="background:${color(s)}"></span>${esc(s.name)}</span></td><td class="r">${termChip(r.pp, r.pg, s)}</td><td class="r">${termChip(r.ap, r.ag, s)}</td><td>${termMoveTxt(s, r)}</td></tr>`).join('')}
     </tbody></table></div></div>`;
 }
+const TERM_PAPERS = ['Paper 1', 'Paper 2', 'Paper 3', 'Paper 4', 'Paper 5', 'Paper 6'];
+const TERM_PARTS = ['Whole paper', 'Theory', 'Practical', 'MCQ', 'Structured', 'Coursework', 'Reading', 'Writing', 'Listening', 'Speaking', 'Oral'];
+const TERM_OUTOF = [20, 25, 30, 40, 45, 50, 60, 70, 80, 100];
+const termPartLabel = n => n === 'Marks' ? 'Whole paper' : n;
+function termFind(sid, cid) { const t = termOf(sid); if (!t) return {}; for (const p of t.papers) { const c = p.parts.find(x => x.id === cid); if (c) return { t, p, c }; } return { t }; }
 function termCard(s, t) {
-  const r = termResult(s); const ref = (p, c) => `${s.id}|${p.id}|${c.id}`;
-  const num = (rf, f, v, lbl, ph = '') => `<input type="number" min="0" step="0.5" inputmode="decimal" class="sm" data-live="term" data-ref="${rf}|${f}" value="${v ?? ''}" placeholder="${ph}" aria-label="${lbl}">`;
-  const totRow = (label, parts) => `<td class="strong">${label}</td><td class="r num muted">${termOutOf(parts) != null ? fmtNum(termOutOf(parts)) : ''}</td><td class="r num">${termTot(termSum(parts, 'pred'))}</td><td class="r num">${termTot(termSum(parts, 'act'))}</td><td class="r num">${termGapTxt(termGap(parts))}</td><td></td>`;
-  const paper = p => `<tr class="term-paper"><td colspan="4"><input class="input term-name strong" data-live="term-paper" data-ref="${s.id}|${p.id}" value="${esc(p.name)}" aria-label="Paper name" maxlength="60"></td>
-      <td colspan="2"><div class="acts"><button class="btn sm ghost" data-action="term-add-part" data-sid="${s.id}" data-pid="${p.id}">${icon('plus')}Component</button><button class="btn icon ghost" data-action="term-del-paper" data-sid="${s.id}" data-pid="${p.id}" title="Remove paper" aria-label="Remove ${esc(p.name)}">${icon('trash')}</button></div></td></tr>
-    ${p.parts.map(c => `<tr class="term-part"><td><input class="input term-name" data-live="term" data-ref="${ref(p, c)}|name" value="${esc(c.name)}" aria-label="Component name" maxlength="60"></td>
-      <td class="r"><span class="inline-num">${num(ref(p, c), 'max', c.max, 'Out of', '—')}</span></td>
-      <td class="r"><span class="inline-num">${num(ref(p, c), 'pred', c.pred, 'Predicted mark')}</span></td>
-      <td class="r"><span class="inline-num">${num(ref(p, c), 'act', c.act, 'Actual mark', '—')}</span></td>
-      <td class="r num" id="tg-${c.id}">${termGapTxt(c.pred != null && c.act != null ? c.act - c.pred : null)}</td>
-      <td><div class="acts"><button class="btn icon ghost" data-action="term-del-part" data-sid="${s.id}" data-pid="${p.id}" data-cid="${c.id}" title="Remove component" aria-label="Remove component">${icon('x')}</button></div></td></tr>`).join('')}
-    ${p.parts.length > 1 ? `<tr class="term-total" id="tpt-${p.id}">${totRow(`${esc(p.name)} total`, p.parts)}</tr>` : ''}`;
+  const totRow = (label, parts) => `<td colspan="2" class="strong">${label}</td><td class="r num muted">${termOutOf(parts) != null ? fmtNum(termOutOf(parts)) : ''}</td><td class="r num">${termTot(termSum(parts, 'pred'))}</td><td class="r num">${termTot(termSum(parts, 'act'))}</td><td class="r num">${termGapTxt(termGap(parts))}</td><td></td>`;
+  const pctTxt = (v, max) => v == null ? '<span class="muted">—</span>' : `${fmtNum(v)}${max > 0 ? `<span class="muted">/${fmtNum(max)}</span> <span class="xs muted">${fmtPct(Engine.pct(v, max), 0)}</span>` : ''}`;
+  const rows = t.papers.map(p => p.parts.map((c, i) => `<tr class="link" data-action="term-edit" data-sid="${s.id}" data-cid="${c.id}">
+      <td class="strong">${i === 0 ? esc(p.name) : ''}</td><td>${p.parts.length > 1 || c.name !== 'Marks' ? `<span class="chip">${esc(termPartLabel(c.name))}</span>` : '<span class="muted small">Whole paper</span>'}</td>
+      <td class="r num">${c.max != null ? fmtNum(c.max) : '<span class="muted">—</span>'}</td><td class="r num">${pctTxt(c.pred, c.max)}</td>
+      <td class="r num">${c.act != null ? pctTxt(c.act, c.max) : `<button class="btn sm" data-action="term-edit" data-sid="${s.id}" data-cid="${c.id}" data-focus="act">Add result</button>`}</td>
+      <td class="r num">${termGapTxt(c.pred != null && c.act != null ? c.act - c.pred : null)}</td>
+      <td><div class="acts"><button class="btn icon ghost" data-action="term-edit" data-sid="${s.id}" data-cid="${c.id}" aria-label="Edit">${icon('edit')}</button><button class="btn icon ghost" data-action="term-del-part" data-sid="${s.id}" data-cid="${c.id}" aria-label="Delete">${icon('trash')}</button></div></td></tr>`).join('')
+    + (p.parts.length > 1 ? `<tr class="term-total">${totRow(`${esc(p.name)} total`, p.parts)}</tr>` : '')).join('');
   return `<div class="card" id="tc-${s.id}"><div class="section-head"><div class="row" style="gap:8px"><span class="dot" style="background:${color(s)}"></span><h2>${esc(s.name)}</h2></div>
-      <div class="row" id="th-${s.id}">${termHead(s, r)}</div></div>
-    <div class="table-wrap"><table class="t term-table"><thead><tr><th>Paper</th><th class="r">Out of</th><th class="r">Predicted</th><th class="r">Actual</th><th class="r">Difference</th><th></th></tr></thead><tbody>
-    ${t.papers.map(paper).join('')}</tbody>
-    ${t.papers.length > 1 ? `<tfoot><tr class="term-total" id="tst-${s.id}">${totRow('Subject total', termParts(t))}</tr></tfoot>` : ''}</table></div>
-    <div class="row between" style="margin-top:12px"><button class="btn sm" data-action="term-add-paper" data-sid="${s.id}">${icon('plus')}Add paper</button><button class="btn sm ghost danger" data-action="term-remove" data-sid="${s.id}">${icon('trash')}Remove from terminal exams</button></div></div>`;
+      <div class="row">${termHead(s, termResult(s))}</div></div>
+    <div class="table-wrap"><table class="t term-table"><thead><tr><th>Paper</th><th>Component</th><th class="r">Out of</th><th class="r">Predicted</th><th class="r">Actual</th><th class="r">Diff</th><th></th></tr></thead>
+    <tbody>${rows}</tbody>${t.papers.length > 1 ? `<tfoot><tr class="term-total">${totRow('Subject total', termParts(t))}</tr></tfoot>` : ''}</table></div>
+    <div class="row between" style="margin-top:12px"><button class="btn sm" data-action="term-add" data-sid="${s.id}">${icon('plus')}Add paper or component</button><button class="btn sm ghost danger" data-action="term-remove" data-sid="${s.id}">${icon('trash')}Remove subject</button></div></div>`;
 }
 function termHead(s, r) {
   return `<span class="small muted">Predicted</span>${r.pp != null ? `<span class="tnum strong">${fmtPct(r.pp)}</span>${gradeChip(r.pg, s.target)}` : '<span class="muted">—</span>'}
@@ -1242,37 +1253,41 @@ function termHead(s, r) {
 function viewTerminal() {
   const set = state.subjects.filter(s => termOf(s.id)), unset = state.subjects.filter(s => !termOf(s.id));
   return `<div class="page-head"><div><div class="eyebrow">Predictions vs final grades</div><h1>Terminal Exams</h1></div>
-    <div class="actions"><button class="btn" data-action="term-import">${icon('upload')}Paste from Google Sheets</button><button class="btn primary" data-action="term-setup">${icon('plus')}Set up a subject</button></div></div>
-  <p class="muted small" style="margin:-4px 0 0">Write down the mark you expect on each paper straight after the exam, then add the real mark when results come back. Each subject's percentage turns into a grade using that subject's own boundaries.</p>
+    <div class="actions"><button class="btn" data-action="term-import">${icon('upload')}Paste from Google Sheets</button><button class="btn primary" data-action="term-add">${icon('plus')}Add paper</button></div></div>
+  <p class="muted small" style="margin:-4px 0 0">Add each paper with the mark you expect straight after the exam, then tap it to add the real mark when results come back. Grades use each subject's own boundaries.</p>
   <div id="term-overview">${termOverview()}</div>
   <div id="term-summary">${termSummary()}</div>
   ${set.map(s => termCard(s, termOf(s.id))).join('')}
-  ${unset.length ? `<div class="card soft"><div class="label" style="margin-bottom:10px">${set.length ? 'Not set up yet' : 'Choose a subject to set up its papers'}</div><div class="row">${unset.map(s => `<button class="btn sm" data-action="term-setup" data-sid="${s.id}"><span class="dot" style="background:${color(s)}"></span>${esc(s.name)}</button>`).join('')}</div></div>` : ''}`;
+  ${unset.length ? `<div class="card soft"><div class="label" style="margin-bottom:10px">${set.length ? 'No papers yet' : 'Choose a subject to add its first paper'}</div><div class="row">${unset.map(s => `<button class="btn sm" data-action="term-add" data-sid="${s.id}"><span class="dot" style="background:${color(s)}"></span>${esc(s.name)}</button>`).join('')}</div></div>` : ''}`;
 }
-function termRefresh(sid) {
-  const s = subjectById(sid), t = termOf(sid); if (!s || !t) return;
-  const ov = $('#term-overview'); if (ov) ov.innerHTML = termOverview();
-  const sm = $('#term-summary'); if (sm) sm.innerHTML = termSummary();
-  const h = $('#th-' + sid); if (h) h.innerHTML = termHead(s, termResult(s));
-  const totRow = (label, parts) => `<td class="strong">${label}</td><td class="r num muted">${termOutOf(parts) != null ? fmtNum(termOutOf(parts)) : ''}</td><td class="r num">${termTot(termSum(parts, 'pred'))}</td><td class="r num">${termTot(termSum(parts, 'act'))}</td><td class="r num">${termGapTxt(termGap(parts))}</td><td></td>`;
-  const st = $('#tst-' + sid); if (st) st.innerHTML = totRow('Subject total', termParts(t));
-  for (const p of t.papers) { const pt = $('#tpt-' + p.id); if (pt) pt.innerHTML = totRow(`${esc(p.name)} total`, p.parts);
-    for (const c of p.parts) { const g = $('#tg-' + c.id); if (g) g.innerHTML = termGapTxt(c.pred != null && c.act != null ? c.act - c.pred : null); } }
-}
-// "Theory /50, Practical 30, MCQ" → components with their totals
-function termParseParts(t) { return String(t || '').split(/[,;\n]+/).map(z => z.trim()).filter(Boolean).map(z => { const m = z.match(/^(.*?)[\s(]*(?:\/|out of)?\s*(\d+(?:\.\d+)?)\s*(?:marks?)?\s*\)?$/i); return m && m[1].trim() ? { name: m[1].trim(), max: +m[2] } : { name: z, max: null }; }); }
-function termSetupModal(sid) {
-  const free = state.subjects.filter(s => !termOf(s.id));
-  if (!free.length) return `${modalHead('Set up a subject')}<p class="muted">Every subject is already set up. Add papers or components on its card.</p><div class="modal-foot"><button class="btn" type="button" data-action="modal-close">Close</button></div>`;
-  return `${modalHead('Set up terminal exam papers', 'You can rename papers and add or remove components afterwards.')}
-  <form class="form" data-form="term-setup" novalidate>
-    <div class="two"><div class="field"><label for="ts-subject">Subject</label><select id="ts-subject" name="subjectId">${free.map(s => `<option value="${s.id}" ${s.id === sid ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
-      <div class="field"><label for="ts-n">Number of papers</label><input id="ts-n" name="n" type="number" min="1" max="8" step="1" value="1" inputmode="numeric"></div></div>
-    <div class="field"><label for="ts-parts">Components in each paper <span class="faint">(optional)</span></label><input id="ts-parts" name="parts" placeholder="Theory /50, Practical /30" maxlength="200"><span class="help">Separate with commas and put each component's total after it. Leave blank for one mark per paper.</span></div>
+const termChoices = (name, opts, sel, extra = '') => `<div class="choice-row" role="radiogroup">${opts.map(o => `<label class="choice"><input type="radio" name="${name}" value="${esc(o)}" ${o === sel ? 'checked' : ''} ${extra}><span>${esc(o)}</span></label>`).join('')}</div>`;
+function termModal(sid, cid, keepPaper) {
+  const found = cid ? termFind(sid, cid) : {}; const c = found.c, p = found.p;
+  const subj = subjectById(sid) || state.subjects[0]; if (!subj) return '';
+  const t = termOf(subj.id);
+  const usedPapers = t ? t.papers.map(x => x.name) : [];
+  const nextPaper = TERM_PAPERS.find(x => !usedPapers.includes(x)) || 'Other';
+  const paperOpts = [...TERM_PAPERS, ...usedPapers.filter(x => !TERM_PAPERS.includes(x)), 'Other'];
+  const paperSel = p ? p.name : keepPaper || nextPaper;
+  const partName = c ? termPartLabel(c.name) : 'Whole paper';
+  const partOpts = [...TERM_PARTS, ...(t ? termParts(t).map(x => termPartLabel(x.name)) : []).filter((x, i, a) => !TERM_PARTS.includes(x) && a.indexOf(x) === i), 'Other'];
+  const max = c ? c.max : (t && t.papers.length ? termParts(t)[termParts(t).length - 1].max : null);
+  return `${modalHead(c ? 'Edit paper' : 'Add paper', c ? 'Change the marks, or add the actual mark when results come back.' : 'Tap the paper and part, then type the marks.')}
+  <form class="form" data-form="term-entry" novalidate><input type="hidden" name="cid" value="${esc(cid || '')}"><input type="hidden" name="fromSid" value="${esc(c ? subj.id : '')}">
+    <div class="field"><label for="te-subject">Subject</label><select id="te-subject" name="subjectId" data-change="term-subject">${subjectOptions(subj.id)}</select></div>
+    <div class="field"><label>Paper</label>${termChoices('paper', paperOpts, paperOpts.includes(paperSel) ? paperSel : 'Other', 'data-change="term-other"')}<input name="paperOther" class="input term-other" placeholder="Paper name, e.g. Paper 4 (ATP)" maxlength="40" value="${esc(paperOpts.includes(paperSel) ? '' : paperSel)}" ${paperOpts.includes(paperSel) ? 'hidden' : ''}></div>
+    <div class="field"><label>Part of the paper</label>${termChoices('part', partOpts, partOpts.includes(partName) ? partName : 'Other', 'data-change="term-other"')}<input name="partOther" class="input term-other" placeholder="Component name" maxlength="40" value="${esc(partOpts.includes(partName) ? '' : partName)}" ${partOpts.includes(partName) ? 'hidden' : ''}></div>
+    <div class="field"><label for="te-max">Out of</label><div class="choice-row">${TERM_OUTOF.map(v => `<button type="button" class="chip-btn" data-action="term-outof" data-v="${v}">${v}</button>`).join('')}</div><input id="te-max" name="max" type="number" min="1" step="any" inputmode="decimal" value="${max ?? ''}" placeholder="Maximum marks" data-live="term-preview" required></div>
+    <div class="two"><div class="field"><label for="te-pred">Predicted marks</label><input id="te-pred" name="pred" type="number" min="0" step="0.5" inputmode="decimal" value="${c && c.pred != null ? c.pred : ''}" placeholder="What you expect" data-live="term-preview"></div>
+      <div class="field"><label for="te-act">Actual marks <span class="faint">(when results are out)</span></label><input id="te-act" name="act" type="number" min="0" step="0.5" inputmode="decimal" value="${c && c.act != null ? c.act : ''}" placeholder="—" data-live="term-preview"></div></div>
+    <div id="te-preview">${termPreview(subj, c ? c.max : max, c ? c.pred : null, c ? c.act : null)}</div>
     <div class="form-error" id="form-error"></div>
-    <div class="modal-foot"><button class="btn" type="button" data-action="modal-close">Cancel</button><button class="btn primary" type="submit">Set up</button></div></form>`;
+    <div class="modal-foot">${c ? `<button class="btn danger left" type="button" data-action="term-del-part" data-sid="${subj.id}" data-cid="${c.id}">${icon('trash')}Delete</button>` : ''}<button class="btn" type="button" data-action="modal-close">Cancel</button>${c ? '' : '<button class="btn" type="submit" data-another="1">Save and add another</button>'}<button class="btn primary" type="submit">${c ? 'Save changes' : 'Add paper'}</button></div></form>`;
 }
-
+function termPreview(s, max, pred, act) {
+  const cell = (label, v) => { const pc = v != null && max > 0 ? Engine.pct(v, max) : null; return `<div class="soft" style="padding:10px 12px;border-radius:10px;background:var(--surface-2);flex:1"><div class="label">${label}</div><div class="row" style="gap:8px;margin-top:4px"><span class="strong tnum" style="font-size:1.15rem">${pc != null ? fmtPct(pc) : '—'}</span>${pc != null ? gradeChip(Engine.gradeFor(pc, s.grades), s.target) : ''}</div></div>`; };
+  return `<div class="row" style="gap:10px;flex-wrap:nowrap">${cell('Predicted', pred)}${cell('Actual', act)}</div><div class="xs muted" style="margin-top:6px">Grade for this paper alone, using ${esc(s.name)} boundaries.</div>`;
+}
 /* Reading pasted "Subject | Prediction | Actual" rows, including cells like
    "Theory 37/45 practical 45/50" (components) or "Paper 2 35/40 Paper 4 30/40" (papers). */
 function termParseCell(t) {
@@ -1749,12 +1764,11 @@ function refreshTargetSelect(form, selectId) {
 const actions = {
   ...(typeof backendActions === 'object' ? backendActions : {}),
   nav(el) { go(el.dataset.view); },
-  'term-setup'(el) { openModal(termSetupModal(el.dataset.sid)); },
+  'term-add'(el) { openModal(termModal(el.dataset.sid || (state.subjects.find(x => !termOf(x.id)) || state.subjects[0] || {}).id), { wide: true }); },
   'term-import'() { openModal(termImportModal()); },
-  'term-add-paper'(el) { const t = termOf(el.dataset.sid); if (!t) return; const last = t.papers[t.papers.length - 1]; t.papers.push({ id: uid(), name: `Paper ${t.papers.length + 1}`, parts: last ? last.parts.map(c => termPart(c.name, c.max)) : [termPart('Marks')] }); commit(); },
-  'term-add-part'(el) { const t = termOf(el.dataset.sid), p = t && t.papers.find(x => x.id === el.dataset.pid); if (!p) return; const c = termPart(`Component ${p.parts.length + 1}`); p.parts.push(c); commit(); const i = document.querySelector(`[data-ref="${t.subjectId}|${p.id}|${c.id}|name"]`); if (i) { i.focus(); i.select(); } },
-  'term-del-part'(el) { const t = termOf(el.dataset.sid), p = t && t.papers.find(x => x.id === el.dataset.pid); if (!p) return; p.parts = p.parts.filter(c => c.id !== el.dataset.cid); if (!p.parts.length) t.papers = t.papers.filter(x => x !== p); if (!t.papers.length) state.terminal = state.terminal.filter(x => x !== t); commit(); },
-  'term-del-paper'(el) { const t = termOf(el.dataset.sid), p = t && t.papers.find(x => x.id === el.dataset.pid); if (!p) return; confirmModal(`Remove ${p.name}?`, 'Its components and marks will be deleted.', 'Remove', () => { t.papers = t.papers.filter(x => x !== p); if (!t.papers.length) state.terminal = state.terminal.filter(x => x !== t); commit(); }); },
+  'term-edit'(el, e) { if (e) e.stopPropagation(); openModal(termModal(el.dataset.sid, el.dataset.cid), { wide: true, noFocus: !!el.dataset.focus }); if (el.dataset.focus) { const i = $('#te-' + el.dataset.focus); if (i) i.focus(); } },
+  'term-outof'(el) { const i = $('#te-max'); if (!i) return; i.value = el.dataset.v; i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelectorAll('.chip-btn').forEach(b => b.classList.toggle('active', b === el)); },
+  'term-del-part'(el, e) { if (e) e.stopPropagation(); const { t, p, c } = termFind(el.dataset.sid, el.dataset.cid); if (!c) return; confirmModal(`Delete ${p.name}${c.name !== 'Marks' ? ' ' + c.name : ''}?`, 'Its predicted and actual marks will be removed.', 'Delete', () => { p.parts = p.parts.filter(x => x !== c); if (!p.parts.length) t.papers = t.papers.filter(x => x !== p); if (!t.papers.length) state.terminal = state.terminal.filter(x => x !== t); commit(); }); },
   'term-remove'(el) { const s = subjectById(el.dataset.sid); if (!s) return; confirmModal(`Remove ${s.name} from terminal exams?`, 'Its papers and marks on this page will be deleted. The subject itself stays.', 'Remove', () => { state.terminal = state.terminal.filter(x => x.subjectId !== s.id); commit(); }); },
   more() { openModal(moreSheet()); },
   'toggle-theme'() { state.settings.theme = isDarkNow() ? 'light' : 'dark'; commit(); },
@@ -1834,6 +1848,8 @@ function syncSetupTarget(rowOrEl, form) {
 }
 
 const changes = {
+  'term-other'(el) { const f = el.closest('form'); const box = f.querySelector(el.name === 'paper' ? '[name="paperOther"]' : '[name="partOther"]'); if (box) { box.hidden = el.value !== 'Other'; if (!box.hidden) box.focus(); } },
+  'term-subject'(el) { const f = el.closest('form'); const keep = { pred: f.pred.value, act: f.act.value, max: f.max.value }; openModal(termModal(el.value), { wide: true }); const g = $('[data-form="term-entry"]'); if (g) { if (keep.max) g.max.value = keep.max; g.pred.value = keep.pred; g.act.value = keep.act; lives['term-preview'](); } },
   'subject-mode'(el) { const s = subjectById(el.dataset.id); if (s) { s.mode = el.value; commit(); } },
   'subject-target'(el) { const s = subjectById(el.dataset.id); if (s) { s.target = el.value; commit(); } },
   'calc-test'(el) { ui.calc.testId = el.value; ui.calc.marks = null; render(); },
@@ -1854,12 +1870,7 @@ const changes = {
 };
 
 const lives = {
-  term(el) {
-    const [sid, pid, cid, f] = el.dataset.ref.split('|'); const t = termOf(sid), p = t && t.papers.find(x => x.id === pid), c = p && p.parts.find(x => x.id === cid); if (!c) return;
-    if (f === 'name') { if (el.value.trim()) c.name = el.value.trim(); } else { const v = Engine.num(el.value); c[f] = v == null ? null : Math.max(0, v); }
-    save(); termRefresh(sid);
-  },
-  'term-paper'(el) { const [sid, pid] = el.dataset.ref.split('|'); const t = termOf(sid), p = t && t.papers.find(x => x.id === pid); if (p && el.value.trim()) { p.name = el.value.trim(); save(); termRefresh(sid); } },
+  'term-preview'() { const f = $('[data-form="term-entry"]'); if (!f) return; const sub = subjectById(f.subjectId.value); const n = v => v === '' ? null : +v; const box = $('#te-preview'); if (box && sub) box.innerHTML = termPreview(sub, n(f.max.value), n(f.pred.value), n(f.act.value)); },
   'calc-marks'(el) {
     const all = computeAll(); const c = all.find(x => x.subject.id === ui.calc.subjectId); if (!c) return;
     const ctx = whatIfCtx(c); if (!ctx) return; const max = ctx.test.max;
@@ -1888,12 +1899,28 @@ function predLive(el, pctValue, otherKind) {
 
 /* ---------- Forms ---------- */
 const forms = {
-  'term-setup'(f) {
-    const s = subjectById(f.subjectId.value); if (!s) return setError('Choose a subject.'); if (termOf(s.id)) return setError(`${s.name} is already set up.`);
-    const n = clamp(parseInt(f.n.value, 10) || 1, 1, 8), parts = termParseParts(f.parts.value);
-    state.terminal.push({ subjectId: s.id, papers: Array.from({ length: n }, (_, i) => ({ id: uid(), name: `Paper ${i + 1}`, parts: parts.length ? parts.map(c => termPart(c.name, c.max)) : [termPart('Marks')] })) });
-    closeModal(); commit(); toast(`${s.name} set up with ${n} paper${n > 1 ? 's' : ''}`);
-    const card = document.getElementById('tc-' + s.id); if (card) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  'term-entry'(f) {
+    const s = subjectById(f.subjectId.value); if (!s) return setError('Choose a subject.');
+    let paper = f.paper.value, part = f.part.value;
+    if (paper === 'Other') paper = f.paperOther.value.trim(); if (part === 'Other') part = f.partOther.value.trim();
+    if (!paper) return setError('Choose a paper, or type its name.'); if (!part) return setError('Choose the part of the paper, or type its name.');
+    if (part === 'Whole paper') part = 'Marks';
+    const n = v => v === '' ? null : Math.max(0, +v); const max = n(f.max.value), pred = n(f.pred.value), act = n(f.act.value);
+    if (!(max > 0)) return setError('Enter what the paper is out of.');
+    if ((pred != null && pred > max) || (act != null && act > max)) return setError(`Marks can't be more than ${fmtNum(max)}.`);
+    if (pred == null && act == null) return setError('Enter the predicted marks, the actual marks, or both.');
+    if (f.cid.value) { const o = termFind(f.fromSid.value, f.cid.value);
+      if (o.c && f.fromSid.value === s.id && o.p.name.toLowerCase() === paper.toLowerCase() && o.c.name.toLowerCase() === part.toLowerCase()) { Object.assign(o.c, { max, pred, act }); ui.termAnother = false; commit(); toast(`${s.name} ${paper}${part !== 'Marks' ? ' ' + part : ''} saved`); closeModal(); return; } }
+    if (f.cid.value) { const { t, p, c } = termFind(f.fromSid.value, f.cid.value); if (c) { p.parts = p.parts.filter(x => x !== c); if (!p.parts.length) t.papers = t.papers.filter(x => x !== p); if (!t.papers.length) state.terminal = state.terminal.filter(x => x !== t); } }
+    let t = termOf(s.id); if (!t) { t = { subjectId: s.id, papers: [] }; state.terminal.push(t); }
+    let p = t.papers.find(x => x.name.toLowerCase() === paper.toLowerCase());
+    if (!p) { p = { id: uid(), name: paper, parts: [] }; t.papers.push(p); t.papers.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); }
+    let c = p.parts.find(x => x.name.toLowerCase() === part.toLowerCase()); const existed = !!c && !f.cid.value;
+    if (!c) { c = termPart(part); p.parts.push(c); }
+    Object.assign(c, { max, pred, act });
+    const another = ui.termAnother; ui.termAnother = false;
+    commit(); toast(`${s.name} ${paper}${part !== 'Marks' ? ' ' + part : ''} ${f.cid.value ? 'saved' : existed ? 'updated' : 'added'}`);
+    if (another) openModal(termModal(s.id, null, paper), { wide: true }); else closeModal();
   },
   'term-import'(f) {
     const list = termParseRows(termSplitRows(f.text.value || ''));
@@ -1995,6 +2022,7 @@ function init() {
   // which sandboxed previews block silently.
   document.addEventListener('click', e => {
     const submit = e.target.closest('button[type="submit"]');
+    if (submit) ui.termAnother = !!submit.dataset.another;
     if (submit) { const f = submit.closest('form[data-form]'); if (f) { e.preventDefault(); runForm(f); return; } }
     const el = e.target.closest('[data-action]'); if (!el) return;
     const fn = actions[el.dataset.action]; if (fn) { try { fn(el, e); } catch (err) { reportError(err); } }
