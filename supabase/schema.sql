@@ -43,3 +43,6 @@ drop trigger if exists auto_confirm_user_on_signup on auth.users;
 create trigger auto_confirm_user_on_signup
   before insert on auth.users
   for each row execute function public.auto_confirm_user();
+
+-- The trigger function is only for the sign-up trigger; nobody calls it through the API.
+revoke execute on function public.auto_confirm_user() from public, anon, authenticated;

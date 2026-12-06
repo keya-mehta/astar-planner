@@ -1525,6 +1525,9 @@ async function afterSignIn() {
   let local = null;
   try { const raw = localStorage.getItem(storageKey()); if (raw) local = normalize(JSON.parse(raw)); } catch (e) { /* no cache */ }
   state = local || defaultState();
+  // Anything entered on this device before accounts were switched on is carried into a brand-new account.
+  let carried = null;
+  if (!local) { try { const raw = localStorage.getItem(KEY); if (raw) { const o = normalize(JSON.parse(raw)); if (o.assessments.length || o.upcoming.length || o.terminal.length) carried = o; } } catch (e) { /* nothing to carry */ } }
   setCloudStatus('connecting');
   try {
     const { data, error } = await auth.sb.from('planners').select('state, updated_at').eq('user_id', auth.session.user.id).maybeSingle();
@@ -1534,6 +1537,7 @@ async function afterSignIn() {
       const remoteAt = Date.parse(data.updated_at) || 0;
       if (!local || remoteAt >= (local.updatedAt || 0)) adoptRemote(data); else await cloudPush();
     } else {
+      if (carried) { state = carried; try { localStorage.setItem(storageKey(), JSON.stringify(state)); localStorage.removeItem(KEY); } catch (e) { /* stays in memory */ } }
       await cloudPush();
     }
     if (cloud.status !== 'error') setCloudStatus('cloud');
