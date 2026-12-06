@@ -682,7 +682,7 @@ function normalize(raw) {
   }));
   const nn = v => { const x = Engine.num(v); return x == null ? null : Math.max(0, x); };
   s.terminal = arr(raw.terminal).filter(t => t && ids.has(t.subjectId)).map(t => ({ subjectId: t.subjectId, papers: arr(t.papers).map(p => ({
-    id: p.id || uid(), name: String(p.name || 'Paper'), parts: arr(p.parts).map(c => ({ id: c.id || uid(), name: String(c.name || 'Marks'), max: nn(c.max), pred: nn(c.pred), act: nn(c.act) })),
+    id: p.id || uid(), name: String(p.name || 'Paper'), weight: nn(p.weight), parts: arr(p.parts).map(c => ({ id: c.id || uid(), name: String(c.name || 'Marks'), max: nn(c.max), pred: nn(c.pred), act: nn(c.act) })),
   })).filter(p => p.parts.length) })).filter((t, i, a) => a.findIndex(x => x.subjectId === t.subjectId) === i);
   return s;
 }
@@ -1189,9 +1189,18 @@ function termSum(parts, key) {
 }
 function termGap(parts) { const b = parts.filter(p => p.pred != null && p.act != null); return b.length ? b.reduce((a, p) => a + p.act - p.pred, 0) : null; }
 const termOutOf = parts => parts.length && parts.every(p => p.max > 0) ? parts.reduce((a, p) => a + p.max, 0) : null;
+// Paper weightage: used once every paper in the subject has one. Weights are shares, so 60 + 50 works like 55% + 45%.
+const termWeighted = t => !!t && t.papers.length > 1 && t.papers.every(p => p.weight > 0);
+function termCalc(t, key) {
+  if (!t) return null;
+  if (!termWeighted(t)) { const r = termSum(termParts(t), key); return r ? r.pct : null; }
+  let sw = 0, sv = 0;
+  for (const p of t.papers) { const r = termSum(p.parts, key); if (r && r.pct != null) { sw += p.weight; sv += p.weight * r.pct; } }
+  return sw ? sv / sw : null;
+}
 function termResult(s) {
-  const parts = termParts(termOf(s.id)); const P = termSum(parts, 'pred'), A = termSum(parts, 'act');
-  const pp = P ? P.pct : null, ap = A ? A.pct : null;
+  const t = termOf(s.id), parts = termParts(t);
+  const pp = termCalc(t, 'pred'), ap = termCalc(t, 'act');
   return { parts, pp, ap, pg: Engine.gradeFor(pp, s.grades), ag: Engine.gradeFor(ap, s.grades) };
 }
 function termGradeMove(s, pg, ag) {
@@ -1227,6 +1236,7 @@ function termSummary() {
 }
 const TERM_PAPERS = ['Paper 1', 'Paper 2', 'Paper 3', 'Paper 4', 'Paper 5', 'Paper 6'];
 const TERM_PARTS = ['Whole paper', 'Theory', 'Practical', 'MCQ', 'Structured', 'Coursework', 'Reading', 'Writing', 'Listening', 'Speaking', 'Oral'];
+const TERM_WEIGHTS = [10, 20, 25, 30, 40, 50, 60, 70, 75, 80];
 const TERM_OUTOF = [20, 25, 30, 40, 45, 50, 60, 70, 80, 100];
 const termPartLabel = n => n === 'Marks' ? 'Whole paper' : n;
 function termFind(sid, cid) { const t = termOf(sid); if (!t) return {}; for (const p of t.papers) { const c = p.parts.find(x => x.id === cid); if (c) return { t, p, c }; } return { t }; }
@@ -1234,17 +1244,27 @@ function termCard(s, t) {
   const totRow = (label, parts) => `<td colspan="2" class="strong">${label}</td><td class="r num muted">${termOutOf(parts) != null ? fmtNum(termOutOf(parts)) : ''}</td><td class="r num">${termTot(termSum(parts, 'pred'))}</td><td class="r num">${termTot(termSum(parts, 'act'))}</td><td class="r num">${termGapTxt(termGap(parts))}</td><td></td>`;
   const pctTxt = (v, max) => v == null ? '<span class="muted">—</span>' : `${fmtNum(v)}${max > 0 ? `<span class="muted">/${fmtNum(max)}</span> <span class="xs muted">${fmtPct(Engine.pct(v, max), 0)}</span>` : ''}`;
   const rows = t.papers.map(p => p.parts.map((c, i) => `<tr class="link" data-action="term-edit" data-sid="${s.id}" data-cid="${c.id}">
-      <td class="strong">${i === 0 ? esc(p.name) : ''}</td><td>${p.parts.length > 1 || c.name !== 'Marks' ? `<span class="chip">${esc(termPartLabel(c.name))}</span>` : '<span class="muted small">Whole paper</span>'}</td>
+      <td class="strong">${i === 0 ? `${esc(p.name)}${p.weight > 0 ? `<div class="xs muted" style="font-weight:500">Weightage ${fmtNum(p.weight)}%</div>` : ''}` : ''}</td><td>${p.parts.length > 1 || c.name !== 'Marks' ? `<span class="chip">${esc(termPartLabel(c.name))}</span>` : '<span class="muted small">Whole paper</span>'}</td>
       <td class="r num">${c.max != null ? fmtNum(c.max) : '<span class="muted">—</span>'}</td><td class="r num">${pctTxt(c.pred, c.max)}</td>
       <td class="r num">${c.act != null ? pctTxt(c.act, c.max) : `<button class="btn sm" data-action="term-edit" data-sid="${s.id}" data-cid="${c.id}" data-focus="act">Add result</button>`}</td>
       <td class="r num">${termGapTxt(c.pred != null && c.act != null ? c.act - c.pred : null)}</td>
       <td><div class="acts"><button class="btn icon ghost" data-action="term-edit" data-sid="${s.id}" data-cid="${c.id}" aria-label="Edit">${icon('edit')}</button><button class="btn icon ghost" data-action="term-del-part" data-sid="${s.id}" data-cid="${c.id}" aria-label="Delete">${icon('trash')}</button></div></td></tr>`).join('')
     + (p.parts.length > 1 ? `<tr class="term-total">${totRow(`${esc(p.name)} total`, p.parts)}</tr>` : '')).join('');
+  const r = termResult(s);
   return `<div class="card" id="tc-${s.id}"><div class="section-head"><div class="row" style="gap:8px"><span class="dot" style="background:${color(s)}"></span><h2>${esc(s.name)}</h2></div>
-      <div class="row">${termHead(s, termResult(s))}</div></div>
+      <div class="row">${termHead(s, r)}</div></div>
     <div class="table-wrap"><table class="t term-table"><thead><tr><th>Paper</th><th>Component</th><th class="r">Out of</th><th class="r">Predicted</th><th class="r">Actual</th><th class="r">Diff</th><th></th></tr></thead>
-    <tbody>${rows}</tbody>${t.papers.length > 1 ? `<tfoot><tr class="term-total">${totRow('Subject total', termParts(t))}</tr></tfoot>` : ''}</table></div>
+    <tbody>${rows}</tbody>${t.papers.length > 1 ? `<tfoot><tr class="term-total">${termWeighted(t) ? `<td colspan="2" class="strong">Subject total <span class="xs muted" style="font-weight:500">weighted</span></td><td></td><td class="r num">${r.pp != null ? fmtPct(r.pp) : '—'}</td><td class="r num">${r.ap != null ? fmtPct(r.ap) : '—'}</td><td class="r num">${r.pp != null && r.ap != null ? termGapTxt(Math.round((r.ap - r.pp) * 10) / 10) + '<span class="xs muted"> pts</span>' : ''}</td><td></td>` : totRow('Subject total', termParts(t))}</tr></tfoot>` : ''}</table></div>
+    ${termWeightNote(t)}
     <div class="row between" style="margin-top:12px"><button class="btn sm" data-action="term-add" data-sid="${s.id}">${icon('plus')}Add paper or component</button><button class="btn sm ghost danger" data-action="term-remove" data-sid="${s.id}">${icon('trash')}Remove subject</button></div></div>`;
+}
+function termWeightNote(t) {
+  if (t.papers.length < 2) return '';
+  const w = t.papers.filter(p => p.weight > 0);
+  if (!w.length) return '';
+  if (w.length < t.papers.length) return `<div class="xs muted" style="margin-top:10px">Weightage is set for ${w.length} of ${t.papers.length} papers. Add it to every paper to use it; until then the marks are simply added up.</div>`;
+  const sum = w.reduce((a, p) => a + p.weight, 0);
+  return Math.abs(sum - 100) > 0.01 ? `<div class="xs muted" style="margin-top:10px">Weightages add up to ${fmtNum(sum)}%, so each paper counts in proportion (${t.papers.map(p => `${esc(p.name)} ${fmtNum(Math.round(p.weight / sum * 1000) / 10)}%`).join(', ')}).</div>` : '';
 }
 function termHead(s, r) {
   return `<span class="small muted">Predicted</span>${r.pp != null ? `<span class="tnum strong">${fmtPct(r.pp)}</span>${gradeChip(r.pg, s.target)}` : '<span class="muted">—</span>'}
@@ -1272,12 +1292,15 @@ function termModal(sid, cid, keepPaper) {
   const partName = c ? termPartLabel(c.name) : 'Whole paper';
   const partOpts = [...TERM_PARTS, ...(t ? termParts(t).map(x => termPartLabel(x.name)) : []).filter((x, i, a) => !TERM_PARTS.includes(x) && a.indexOf(x) === i), 'Other'];
   const max = c ? c.max : (t && t.papers.length ? termParts(t)[termParts(t).length - 1].max : null);
+  const weights = Object.fromEntries((t ? t.papers : []).map(x => [x.name, x.weight]));
+  const weight = weights[paperSel] ?? null;
   return `${modalHead(c ? 'Edit paper' : 'Add paper', c ? 'Change the marks, or add the actual mark when results come back.' : 'Tap the paper and part, then type the marks.')}
-  <form class="form" data-form="term-entry" novalidate><input type="hidden" name="cid" value="${esc(cid || '')}"><input type="hidden" name="fromSid" value="${esc(c ? subj.id : '')}">
+  <form class="form" data-form="term-entry" novalidate data-weights="${esc(JSON.stringify(weights))}"><input type="hidden" name="cid" value="${esc(cid || '')}"><input type="hidden" name="fromSid" value="${esc(c ? subj.id : '')}">
     <div class="field"><label for="te-subject">Subject</label><select id="te-subject" name="subjectId" data-change="term-subject">${subjectOptions(subj.id)}</select></div>
     <div class="field"><label>Paper</label>${termChoices('paper', paperOpts, paperOpts.includes(paperSel) ? paperSel : 'Other', 'data-change="term-other"')}<input name="paperOther" class="input term-other" placeholder="Paper name, e.g. Paper 4 (ATP)" maxlength="40" value="${esc(paperOpts.includes(paperSel) ? '' : paperSel)}" ${paperOpts.includes(paperSel) ? 'hidden' : ''}></div>
     <div class="field"><label>Part of the paper</label>${termChoices('part', partOpts, partOpts.includes(partName) ? partName : 'Other', 'data-change="term-other"')}<input name="partOther" class="input term-other" placeholder="Component name" maxlength="40" value="${esc(partOpts.includes(partName) ? '' : partName)}" ${partOpts.includes(partName) ? 'hidden' : ''}></div>
     <div class="field"><label for="te-max">Out of</label><div class="choice-row">${TERM_OUTOF.map(v => `<button type="button" class="chip-btn" data-action="term-outof" data-v="${v}">${v}</button>`).join('')}</div><input id="te-max" name="max" type="number" min="1" step="any" inputmode="decimal" value="${max ?? ''}" placeholder="Maximum marks" data-live="term-preview" required></div>
+    <div class="field"><label for="te-weight">Paper weightage <span class="faint">(optional, shared by every part of this paper)</span></label><div class="choice-row">${TERM_WEIGHTS.map(v => `<button type="button" class="chip-btn ${weight === v ? 'active' : ''}" data-action="term-weight" data-v="${v}">${v}%</button>`).join('')}</div><input id="te-weight" name="weight" type="number" min="0" max="100" step="any" inputmode="decimal" value="${weight ?? ''}" placeholder="% of the subject, e.g. 60"></div>
     <div class="two"><div class="field"><label for="te-pred">Predicted marks</label><input id="te-pred" name="pred" type="number" min="0" step="0.5" inputmode="decimal" value="${c && c.pred != null ? c.pred : ''}" placeholder="What you expect" data-live="term-preview"></div>
       <div class="field"><label for="te-act">Actual marks <span class="faint">(when results are out)</span></label><input id="te-act" name="act" type="number" min="0" step="0.5" inputmode="decimal" value="${c && c.act != null ? c.act : ''}" placeholder="—" data-live="term-preview"></div></div>
     <div id="te-preview">${termPreview(subj, c ? c.max : max, c ? c.pred : null, c ? c.act : null)}</div>
@@ -1771,7 +1794,8 @@ const actions = {
   'term-add'(el) { openModal(termModal(el.dataset.sid || (state.subjects.find(x => !termOf(x.id)) || state.subjects[0] || {}).id), { wide: true }); },
   'term-import'() { openModal(termImportModal()); },
   'term-edit'(el, e) { if (e) e.stopPropagation(); openModal(termModal(el.dataset.sid, el.dataset.cid), { wide: true, noFocus: !!el.dataset.focus }); if (el.dataset.focus) { const i = $('#te-' + el.dataset.focus); if (i) i.focus(); } },
-  'term-outof'(el) { const i = $('#te-max'); if (!i) return; i.value = el.dataset.v; i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelectorAll('.chip-btn').forEach(b => b.classList.toggle('active', b === el)); },
+  'term-weight'(el) { const i = $('#te-weight'); if (!i) return; i.value = el.dataset.v; document.querySelectorAll('[data-action="term-weight"]').forEach(b => b.classList.toggle('active', b === el)); },
+  'term-outof'(el) { const i = $('#te-max'); if (!i) return; i.value = el.dataset.v; i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelectorAll('[data-action="term-outof"]').forEach(b => b.classList.toggle('active', b === el)); },
   'term-del-part'(el, e) { if (e) e.stopPropagation(); const { t, p, c } = termFind(el.dataset.sid, el.dataset.cid); if (!c) return; confirmModal(`Delete ${p.name}${c.name !== 'Marks' ? ' ' + c.name : ''}?`, 'Its predicted and actual marks will be removed.', 'Delete', () => { p.parts = p.parts.filter(x => x !== c); if (!p.parts.length) t.papers = t.papers.filter(x => x !== p); if (!t.papers.length) state.terminal = state.terminal.filter(x => x !== t); commit(); }); },
   'term-remove'(el) { const s = subjectById(el.dataset.sid); if (!s) return; confirmModal(`Remove ${s.name} from terminal exams?`, 'Its papers and marks on this page will be deleted. The subject itself stays.', 'Remove', () => { state.terminal = state.terminal.filter(x => x.subjectId !== s.id); commit(); }); },
   more() { openModal(moreSheet()); },
@@ -1852,7 +1876,9 @@ function syncSetupTarget(rowOrEl, form) {
 }
 
 const changes = {
-  'term-other'(el) { const f = el.closest('form'); const box = f.querySelector(el.name === 'paper' ? '[name="paperOther"]' : '[name="partOther"]'); if (box) { box.hidden = el.value !== 'Other'; if (!box.hidden) box.focus(); } },
+  'term-other'(el) { const f = el.closest('form');
+    if (el.name === 'paper' && f.weight) { let w = null; try { w = JSON.parse(f.dataset.weights || '{}')[el.value] ?? null; } catch (e) { /* none */ } f.weight.value = w ?? ''; f.querySelectorAll('[data-action="term-weight"]').forEach(b => b.classList.toggle('active', +b.dataset.v === w)); }
+    const box = f.querySelector(el.name === 'paper' ? '[name="paperOther"]' : '[name="partOther"]'); if (box) { box.hidden = el.value !== 'Other'; if (!box.hidden) box.focus(); } },
   'term-subject'(el) { const f = el.closest('form'); const keep = { pred: f.pred.value, act: f.act.value, max: f.max.value }; openModal(termModal(el.value), { wide: true }); const g = $('[data-form="term-entry"]'); if (g) { if (keep.max) g.max.value = keep.max; g.pred.value = keep.pred; g.act.value = keep.act; lives['term-preview'](); } },
   'subject-mode'(el) { const s = subjectById(el.dataset.id); if (s) { s.mode = el.value; commit(); } },
   'subject-target'(el) { const s = subjectById(el.dataset.id); if (s) { s.target = el.value; commit(); } },
@@ -1913,15 +1939,16 @@ const forms = {
     if (!(max > 0)) return setError('Enter what the paper is out of.');
     if ((pred != null && pred > max) || (act != null && act > max)) return setError(`Marks can't be more than ${fmtNum(max)}.`);
     if (pred == null && act == null) return setError('Enter the predicted marks, the actual marks, or both.');
+    const weight = n(f.weight.value); if (weight != null && weight > 100) return setError('Weightage is a percentage, so it can be at most 100.');
     if (f.cid.value) { const o = termFind(f.fromSid.value, f.cid.value);
-      if (o.c && f.fromSid.value === s.id && o.p.name.toLowerCase() === paper.toLowerCase() && o.c.name.toLowerCase() === part.toLowerCase()) { Object.assign(o.c, { max, pred, act }); ui.termAnother = false; commit(); toast(`${s.name} ${paper}${part !== 'Marks' ? ' ' + part : ''} saved`); closeModal(); return; } }
+      if (o.c && f.fromSid.value === s.id && o.p.name.toLowerCase() === paper.toLowerCase() && o.c.name.toLowerCase() === part.toLowerCase()) { Object.assign(o.c, { max, pred, act }); o.p.weight = weight > 0 ? weight : null; ui.termAnother = false; commit(); toast(`${s.name} ${paper}${part !== 'Marks' ? ' ' + part : ''} saved`); closeModal(); return; } }
     if (f.cid.value) { const { t, p, c } = termFind(f.fromSid.value, f.cid.value); if (c) { p.parts = p.parts.filter(x => x !== c); if (!p.parts.length) t.papers = t.papers.filter(x => x !== p); if (!t.papers.length) state.terminal = state.terminal.filter(x => x !== t); } }
     let t = termOf(s.id); if (!t) { t = { subjectId: s.id, papers: [] }; state.terminal.push(t); }
     let p = t.papers.find(x => x.name.toLowerCase() === paper.toLowerCase());
     if (!p) { p = { id: uid(), name: paper, parts: [] }; t.papers.push(p); t.papers.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); }
     let c = p.parts.find(x => x.name.toLowerCase() === part.toLowerCase()); const existed = !!c && !f.cid.value;
     if (!c) { c = termPart(part); p.parts.push(c); }
-    Object.assign(c, { max, pred, act });
+    Object.assign(c, { max, pred, act }); p.weight = weight > 0 ? weight : null;
     const another = ui.termAnother; ui.termAnother = false;
     commit(); toast(`${s.name} ${paper}${part !== 'Marks' ? ' ' + part : ''} ${f.cid.value ? 'saved' : existed ? 'updated' : 'added'}`);
     if (another) openModal(termModal(s.id, null, paper), { wide: true }); else closeModal();
