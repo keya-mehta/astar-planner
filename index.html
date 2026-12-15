@@ -420,6 +420,28 @@ details.details > .details-body { padding: 0 22px 22px; }
 .topic-list li { padding: 9px 11px; border-radius: 10px; background: var(--surface-2); border-left: 3px solid var(--border); }
 .topic-list.focus li { border-left-color: var(--bad); } .topic-list.good li { border-left-color: var(--good); }
 .insight-card { border: 1px solid var(--primary-soft); }
+body.viewer-open { overflow: hidden; }
+.viewer { position: fixed; inset: 0; z-index: 1000; background: rgb(12, 14, 20); color: #fff; display: flex; flex-direction: column; animation: vfade .15s ease; }
+@keyframes vfade { from { opacity: 0; } to { opacity: 1; } }
+.viewer-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; }
+.viewer-title .xs { opacity: .7; }
+.vbtn { width: 38px; height: 38px; border-radius: 10px; border: 0; background: rgba(255,255,255,.12); color: #fff; font-size: 1.3rem; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.vbtn:hover { background: rgba(255,255,255,.22); }
+.viewer-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 56px 10px; }
+.viewer-stage.zoomed { overflow: auto; align-items: flex-start; justify-content: flex-start; padding: 0; }
+.viewer-img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; cursor: zoom-in; background: #fff; user-select: none; }
+.viewer-img.zoomed { max-width: none; max-height: none; width: auto; cursor: zoom-out; margin: auto; }
+.viewer-pdf { width: 100%; height: 100%; border: 0; border-radius: 6px; background: #fff; }
+.viewer-msg { opacity: .7; }
+.vnav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border: 0; border-radius: 12px; background: rgba(255,255,255,.14); color: #fff; font-size: 2rem; cursor: pointer; }
+.vnav:hover { background: rgba(255,255,255,.26); }
+.vnav.prev { left: 8px; } .vnav.next { right: 8px; }
+.viewer-stage.zoomed .vnav { position: fixed; }
+.viewer-strip { display: flex; gap: 8px; justify-content: center; overflow-x: auto; padding: 10px 14px 14px; }
+.vthumb { flex: 0 0 auto; width: 48px; height: 64px; border-radius: 6px; border: 2px solid transparent; background: rgba(255,255,255,.12); color: #fff; overflow: hidden; padding: 0; cursor: pointer; font-size: .75rem; }
+.vthumb img { width: 100%; height: 100%; object-fit: cover; }
+.vthumb.on { border-color: #fff; }
+@media (max-width: 720px) { .viewer-stage { padding: 0 6px 6px; } .vnav { width: 36px; height: 52px; font-size: 1.6rem; background: rgba(0,0,0,.35); } }
 .rv-rows { display: grid; gap: 10px; }
 .rv-row { display: grid; grid-template-columns: 60px minmax(150px, 1.3fr) max-content 90px minmax(110px, 1fr) 36px; gap: 8px; align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 .rv-row .choice span { padding: 6px 10px; font-size: .8rem; }
@@ -477,7 +499,7 @@ details.details > .details-body { padding: 0 22px 22px; }
    10 minutes after an update; version.json is never cached, so a mismatch reloads the new page.
    When publishing a change, update APP_VERSION here and "v" in version.json to the same new value. */
 (function () {
-  var APP_VERSION = '2026-12-15.6';
+  var APP_VERSION = '2026-12-15.7';
   try {
     fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
       if (!j || !j.v || j.v === APP_VERSION) return;
@@ -1702,8 +1724,8 @@ function paperCardHTML(p) {
   const s = subjectById(p.subjectId), st = topicStats([p]);
   const got = p.review.length ? `${p.review.filter(r => r.outcome === 'full').length}/${p.review.length} questions full marks` : '';
   const files = p.files.map((f, i) => f.type === 'application/pdf'
-    ? `<button class="paper-thumb pdf" data-action="paper-open" data-path="${esc(f.path)}" title="Open ${esc(f.name || 'PDF')}">${icon('assessments')}<span>PDF${p.files.length > 1 ? ' ' + (i + 1) : ''}</span></button>`
-    : `<button class="paper-thumb" data-action="paper-open" data-path="${esc(f.path)}" title="Open page ${i + 1}"><img data-thumb="${esc(f.path)}" alt="Page ${i + 1}" ${thumbs[f.path] ? `src="${esc(thumbs[f.path].url)}"` : ''}></button>`).join('');
+    ? `<button class="paper-thumb pdf" data-action="paper-open" data-pid="${p.id}" data-i="${i}" title="Open ${esc(f.name || 'PDF')}">${icon('assessments')}<span>PDF${p.files.length > 1 ? ' ' + (i + 1) : ''}</span></button>`
+    : `<button class="paper-thumb" data-action="paper-open" data-pid="${p.id}" data-i="${i}" title="Open page ${i + 1}"><img data-thumb="${esc(f.path)}" alt="Page ${i + 1}" ${thumbs[f.path] ? `src="${esc(thumbs[f.path].url)}"` : ''}></button>`).join('');
   return `<div class="card paper-card" id="paper-${p.id}">
     <div class="section-head"><div><h3 style="margin:0">${esc(p.title)}</h3><div class="row xs muted" style="gap:8px;margin-top:4px">${s ? `<span class="row" style="gap:5px"><span class="dot" style="background:${color(s)}"></span>${esc(s.name)}</span>` : ''}<span class="chip">${esc(paperKindLabel(p.kind))}</span>${p.date ? `<span>${esc(fmtDate(p.date))}</span>` : ''}${got ? `<span class="chip primary">${got}</span>` : ''}</div></div>
       <div class="row"><button class="btn sm ${p.review.length ? '' : 'primary'}" data-action="paper-review" data-id="${p.id}">${icon('edit')}${p.review.length ? 'Edit topics' : 'Tag topics'}</button><button class="btn icon ghost danger" data-action="paper-delete" data-id="${p.id}" title="Delete paper" aria-label="Delete paper">${icon('trash')}</button></div></div>
@@ -1794,6 +1816,39 @@ async function hydrateThumbs() {
     for (const d of data || []) if (d.signedUrl) thumbs[d.path] = { url: d.signedUrl, at: Date.now() };
   }
   for (const i of imgs) if (thumbs[i.dataset.thumb]) i.src = thumbs[i.dataset.thumb].url;
+}
+
+/* ---------- Page viewer: full-screen pages of a paper, inside the planner ---------- */
+const viewer = { pid: null, i: 0, zoom: false };
+const viewerPaper = () => state.papers.find(p => p.id === viewer.pid);
+async function openViewer(pid, i) {
+  viewer.pid = pid; viewer.i = i; viewer.zoom = false; document.body.classList.add('viewer-open'); renderViewer();
+  const p = viewerPaper(); if (!p || !auth.sb) return;
+  const need = p.files.map(f => f.path).filter(x => !thumbs[x] || Date.now() - thumbs[x].at > 50 * 60e3);
+  if (need.length) { const { data } = await auth.sb.storage.from('papers').createSignedUrls(need, 3600); for (const d of data || []) if (d.signedUrl) thumbs[d.path] = { url: d.signedUrl, at: Date.now() }; }
+  if (viewer.pid === pid) renderViewer();
+}
+function closeViewer() { viewer.pid = null; const el = $('#viewer'); if (el) el.remove(); document.body.classList.remove('viewer-open'); }
+function stepViewer(d) { const p = viewerPaper(); if (!p || p.files.length < 2) return; viewer.i = (viewer.i + d + p.files.length) % p.files.length; viewer.zoom = false; renderViewer(); }
+function renderViewer() {
+  const p = viewerPaper(); if (!p) return closeViewer();
+  let el = $('#viewer');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'viewer'; el.className = 'viewer'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); document.body.appendChild(el);
+    let x0 = null; // swipe left / right on phones
+    el.addEventListener('touchstart', e => { x0 = viewer.zoom || e.touches.length > 1 ? null : e.touches[0].clientX; }, { passive: true });
+    el.addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) stepViewer(dx < 0 ? 1 : -1); x0 = null; });
+  }
+  const n = p.files.length, f = p.files[viewer.i] || p.files[0], u = thumbs[f.path] && thumbs[f.path].url;
+  const body = !u ? '<div class="viewer-msg">Loading…</div>'
+    : f.type === 'application/pdf' ? `<iframe class="viewer-pdf" src="${esc(u)}" title="${esc(p.title)}"></iframe>`
+    : `<img class="viewer-img ${viewer.zoom ? 'zoomed' : ''}" src="${esc(u)}" alt="${esc(p.title)}, page ${viewer.i + 1}" data-action="viewer-zoom" title="${viewer.zoom ? 'Click to fit the screen' : 'Click to zoom in'}">`;
+  el.innerHTML = `<div class="viewer-top"><div class="viewer-title"><div class="strong">${esc(p.title)}</div><div class="xs">${n > 1 ? `Page ${viewer.i + 1} of ${n}` : f.type === 'application/pdf' ? 'PDF' : 'Page 1'}</div></div>
+      <div class="row" style="gap:6px">${f.type !== 'application/pdf' ? `<button class="vbtn" data-action="viewer-zoom" title="${viewer.zoom ? 'Fit to screen' : 'Zoom in'}" aria-label="Zoom">${viewer.zoom ? '−' : '+'}</button>` : ''}${u ? `<a class="vbtn" href="${esc(u)}" target="_blank" rel="noopener" title="Open in a new tab" aria-label="Open in a new tab">↗</a>` : ''}<button class="vbtn" data-action="viewer-close" title="Close (Esc)" aria-label="Close">×</button></div></div>
+    <div class="viewer-stage ${viewer.zoom ? 'zoomed' : ''}" data-action="viewer-bg">${body}
+      ${n > 1 ? `<button class="vnav prev" data-action="viewer-step" data-d="-1" aria-label="Previous page">‹</button><button class="vnav next" data-action="viewer-step" data-d="1" aria-label="Next page">›</button>` : ''}</div>
+    ${n > 1 ? `<div class="viewer-strip">${p.files.map((g, k) => `<button class="vthumb ${k === viewer.i ? 'on' : ''}" data-action="viewer-go" data-i="${k}" aria-label="Page ${k + 1}">${g.type === 'application/pdf' ? 'PDF' : thumbs[g.path] ? `<img src="${esc(thumbs[g.path].url)}" alt="">` : k + 1}</button>`).join('')}</div>` : ''}`;
+  const on = el.querySelector('.vthumb.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 
 /* ---------- Settings ---------- */
@@ -2236,11 +2291,12 @@ const actions = {
   'paper-review'(el) { openModal(reviewModal(el.dataset.id), { wide: true }); },
   'rv-add'() { const box = $('#rv-rows'); const n = box.querySelectorAll('[data-rv-row]').length; box.insertAdjacentHTML('beforeend', reviewRowHTML({ id: uid(), q: `Q${n + 1}`, outcome: 'full' }, n)); box.lastElementChild.querySelector('.rv-topic').focus(); },
   'rv-remove'(el) { el.closest('[data-rv-row]').remove(); },
-  async 'paper-open'(el) {
-    const w = window.open('', '_blank');
-    const { data } = await auth.sb.storage.from('papers').createSignedUrl(el.dataset.path, 3600);
-    if (data && data.signedUrl) { if (w) w.location = data.signedUrl; else location.href = data.signedUrl; } else { if (w) w.close(); toast('Could not open that page.'); }
-  },
+  'paper-open'(el) { openViewer(el.dataset.pid, +el.dataset.i || 0); },
+  'viewer-close'() { closeViewer(); },
+  'viewer-step'(el) { stepViewer(+el.dataset.d); },
+  'viewer-go'(el) { viewer.i = +el.dataset.i; viewer.zoom = false; renderViewer(); },
+  'viewer-zoom'() { viewer.zoom = !viewer.zoom; renderViewer(); },
+  'viewer-bg'(el, e) { if (e.target === el) closeViewer(); },
   'paper-delete'(el) {
     const p = state.papers.find(x => x.id === el.dataset.id); if (!p) return;
     confirmModal(`Delete ${p.title}?`, 'The scanned pages and their topic tags will be deleted.', 'Delete', async () => {
@@ -2573,6 +2629,7 @@ function init() {
     const fn = actions[el.dataset.action]; if (fn) { try { fn(el, e); } catch (err) { reportError(err); } }
   });
   document.addEventListener('keydown', e => {
+    if (viewer.pid) { if (e.key === 'Escape') { closeViewer(); return; } if (e.key === 'ArrowLeft') { stepViewer(-1); return; } if (e.key === 'ArrowRight') { stepViewer(1); return; } }
     if (e.key === 'Escape' && ui.modal) closeModal();
     if (e.key === 'Enter' && e.target.matches('[role="button"][data-action]')) e.target.click();
     if (e.key === 'Enter' && e.target.matches('form[data-form] input') && e.target.type !== 'file') { const f = e.target.closest('form[data-form]'); if (f) { e.preventDefault(); runForm(f); } }
