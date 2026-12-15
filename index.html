@@ -410,6 +410,10 @@ details.details > .details-body { padding: 0 22px 22px; }
 .choice input:checked + span, .chip-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); }
 .choice input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
 .term-other { margin-top: 8px; }
+.gb-auto { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 10px 0 4px; padding: 10px 12px; background: var(--primary-soft); border-radius: 10px; }
+.gb-auto select { width: auto; padding: 4px 8px; }
+.gb-row.flash input { animation: gbflash .9s ease; }
+@keyframes gbflash { from { background: var(--primary-soft); } to { background: var(--surface); } }
 .split-grades { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 4px; }
 .split-grades > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; background: var(--surface-2); border-radius: 10px; padding: 8px 10px; }
 .split-grades > div > .xs { width: 100%; }
@@ -441,6 +445,21 @@ details.details > .details-body { padding: 0 22px 22px; }
 </head>
 <body>
 <div id="app"></div>
+<script>
+/* Always open the newest version. GitHub Pages lets browsers reuse an old copy of this page for up to
+   10 minutes after an update; version.json is never cached, so a mismatch reloads the new page.
+   When publishing a change, update APP_VERSION here and "v" in version.json to the same new value. */
+(function () {
+  var APP_VERSION = '2026-12-15.3';
+  try {
+    fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      if (!j || !j.v || j.v === APP_VERSION) return;
+      var u = new URL(location.href); if (u.searchParams.get('v') === j.v) return;
+      u.searchParams.set('v', j.v); location.replace(u.toString());
+    }).catch(function () {});
+  } catch (e) { /* offline or old browser: keep the page as it is */ }
+})();
+</script>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
 <script>
@@ -1311,7 +1330,7 @@ function termWeightNote(t) {
 }
 function termSubjectHTML(s) {
   const t = termOf(s.id);
-  return `${t ? termOverviewCard(s) : ''}${t ? termCard(s, t, true) : `<div class="card empty-state"><h2>No terminal exam papers yet</h2><p class="muted small" style="margin:4px 0 14px">Add each paper with the mark you expect, then add the real mark when results come back.</p><div class="row" style="justify-content:center"><button class="btn primary" data-action="term-add" data-sid="${s.id}">${icon('plus')}Add paper</button><button class="btn" data-action="term-import">${icon('upload')}Paste from Google Sheets</button></div></div>`}
+  return `${t ? termOverviewCard(s) : ''}${t ? termCard(s, t, true) : `<div class="card empty-state"><h2>No terminal exam papers yet</h2><p class="muted small" style="margin:4px 0 14px">Add each paper with the marks you got.</p><div class="row" style="justify-content:center"><button class="btn primary" data-action="term-add" data-sid="${s.id}">${icon('plus')}Add paper</button><button class="btn" data-action="term-import">${icon('upload')}Paste from Google Sheets</button></div></div>`}
   <div class="card"><div class="section-head"><h2>Terminal grade boundaries</h2><span class="muted small">Separate from the internal boundaries</span></div>
     <form class="form" data-form="term-boundaries" data-id="${s.id}">
       <div class="gb-wrap">${gbEditorHTML(Engine.sortedGrades(termGradesOf(s)), 'term-gb')}</div>
@@ -1641,6 +1660,9 @@ function gbEditorHTML(grades, idPrefix = 'gb') {
   const gs = grades.length ? grades : presetGrades('igcse');
   return `<div class="gb-editor" id="${idPrefix}-editor"><div class="gb-row head"><span>Grade</span><span>Min %</span><span>Max %</span><span></span></div>
     ${gs.map((g, i) => gbRowHTML(g, i)).join('')}
+    <div class="gb-auto"><span class="small"><b>Auto</b>: type the top grade's minimum (e.g. A* 85), then press Auto to fill the grades below, each</span>
+      <select class="input" data-gb-step aria-label="Gap between grades">${[5, 7.5, 10, 15].map(v => `<option value="${v}" ${v === 10 ? 'selected' : ''}>${v}%</option>`).join('')}</select><span class="small">lower.</span>
+      <button type="button" class="btn sm primary" data-action="gb-auto" data-editor="${idPrefix}-editor">Auto</button></div>
     <div class="row" style="margin-top:6px"><button type="button" class="btn sm" data-action="gb-add" data-editor="${idPrefix}-editor">${icon('plus')}Add grade</button><select class="input" style="width:auto;padding:5px 8px" data-change="gb-preset" data-editor="${idPrefix}-editor" aria-label="Load preset"><option value="">Load preset…</option>${Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('')}</select></div></div>`;
 }
 const gbRowHTML = (g, i) => `<div class="gb-row" data-gb-row><input value="${esc(g.name)}" placeholder="A*" aria-label="Grade name" data-live="gb-name"><input class="num" type="number" step="0.01" min="0" max="100" value="${g.min ?? ''}" placeholder="90" aria-label="Minimum percent" required><input class="num" type="number" step="0.01" min="0" max="100" value="${g.max ?? ''}" placeholder="100" aria-label="Maximum percent"><button type="button" class="btn icon ghost danger" data-action="gb-remove" title="Remove grade">${icon('x')}</button></div>`;
@@ -2085,6 +2107,24 @@ const actions = {
   'modal-close'() { closeModal(); },
   'modal-bg'(el, e) { if (e.target === el) closeModal(); },
   'confirm-yes'() { const fn = ui.modal && ui.modal.onConfirm; closeModal(); if (fn) fn(); },
+  // Fill every grade below the top one from the top grade's minimum, in equal steps. Each box can still be edited after.
+  'gb-auto'(el) {
+    const editor = document.getElementById(el.dataset.editor); if (!editor) return;
+    const rows = [...editor.querySelectorAll('[data-gb-row]')]; if (!rows.length) return;
+    const step = +(editor.querySelector('[data-gb-step]') || {}).value || 10;
+    const top = Engine.num(rows[0].querySelectorAll('input')[1].value);
+    if (top == null) { toast('Type the minimum % for the top grade first'); rows[0].querySelectorAll('input')[1].focus(); return; }
+    let prevMin = null;
+    rows.forEach((r, i) => {
+      const [, mn, mx] = r.querySelectorAll('input');
+      const min = Math.max(0, Math.round((top - step * i) * 100) / 100);
+      mn.value = i === rows.length - 1 && min > 0 && top - step * i <= 0 ? 0 : min;
+      mx.value = i === 0 ? 100 : Math.round((prevMin - 0.01) * 100) / 100;
+      prevMin = +mn.value;
+      r.classList.remove('flash'); void r.offsetWidth; r.classList.add('flash');
+    });
+    toast(`Grades filled ${step}% apart from ${rows[0].querySelector('input').value || 'the top grade'} ${top}%. Edit any box, then save.`);
+  },
   'gb-add'(el) { const editor = document.getElementById(el.dataset.editor); const foot = editor.querySelector(':scope > .row'); foot.insertAdjacentHTML('beforebegin', gbRowHTML({ name: '', min: '', max: '' }, 0)); foot.previousElementSibling.querySelector('input').focus(); },
   'gb-remove'(el) { const row = el.closest('[data-gb-row]'); const form = el.closest('form'); const wrap = row.closest('.setup-gb'); row.remove(); if (form) { refreshTargetSelect(form, 'subj-target'); if (wrap) syncSetupTarget(wrap, form); } },
   'setup-toggle-gb'(el) {
