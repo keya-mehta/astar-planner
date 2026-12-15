@@ -4,7 +4,9 @@ A grade tracker for up to 10 subjects. Enter completed results and upcoming test
 
 Everyone creates their own account (email + password) and sees only their own grades.
 
-**Terminal Exams** tab: set up each subject's papers and the components inside them (for example Theory /50 and Practical /30), enter the mark you expect on each paper after the exam and the actual mark when results come back. It shows totals per paper and subject, the difference between predicted and actual marks, and the predicted and final grade (A*, A, B …) from each subject's own boundaries. A predictions table can be pasted straight from Google Sheets.
+**Subjects and terminal exams**: the Dashboard lists every subject, and each card opens either its **internal** grades (tests, assessments, what you need for your target) or its **terminal exams** (papers and components with weightage, predicted vs actual marks). Internal and terminal grades have separate grade boundaries, both edited on the subject page. A predictions table can be pasted straight from Google Sheets.
+
+The sign-in screen has **Remember me**: ticked, you stay signed in after closing the browser; unticked, you are signed out when the browser closes.
 
 If `config.js` is left empty, the site works without accounts and saves everything in the browser on that device. Fill it in (Part 1 below) to add sign-in and syncing across devices.
 
