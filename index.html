@@ -420,6 +420,15 @@ details.details > .details-body { padding: 0 22px 22px; }
 .topic-list li { padding: 9px 11px; border-radius: 10px; background: var(--surface-2); border-left: 3px solid var(--border); }
 .topic-list.focus li { border-left-color: var(--bad); } .topic-list.good li { border-left-color: var(--good); }
 .insight-card { border: 1px solid var(--primary-soft); }
+.rv-rows { display: grid; gap: 10px; }
+.rv-row { display: grid; grid-template-columns: 60px minmax(150px, 1.3fr) max-content 90px minmax(110px, 1fr) 36px; gap: 8px; align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.rv-row .choice span { padding: 6px 10px; font-size: .8rem; }
+.rv-row .rv-out { flex-wrap: nowrap; }
+@media (max-width: 900px) { .rv-row .rv-out { flex-wrap: wrap; } }
+.choice.full input:checked + span { background: var(--good); border-color: var(--good); }
+.choice.some input:checked + span { background: var(--warn); border-color: var(--warn); }
+.choice.none input:checked + span { background: var(--bad); border-color: var(--bad); }
+@media (max-width: 900px) { .rv-row { grid-template-columns: 56px 1fr 36px; } .rv-row .rv-out, .rv-row .rv-note { grid-column: 1 / -1; } .rv-row .rv-lost { grid-column: 1 / 3; } }
 .paper-pending { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip-x { border: 0; background: none; cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 0 0 4px; color: inherit; }
 @media (max-width: 720px) { .topic-cols { grid-template-columns: 1fr !important; } }
@@ -463,7 +472,7 @@ details.details > .details-body { padding: 0 22px 22px; }
    10 minutes after an update; version.json is never cached, so a mismatch reloads the new page.
    When publishing a change, update APP_VERSION here and "v" in version.json to the same new value. */
 (function () {
-  var APP_VERSION = '2026-12-15.4';
+  var APP_VERSION = '2026-12-15.5';
   try {
     fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
       if (!j || !j.v || j.v === APP_VERSION) return;
@@ -709,7 +718,7 @@ const makeDefaultSubjects = () => DEFAULT_SUBJECTS.map(([name, code], i) => ({ i
 /* ---------- State ---------- */
 const KEY = 'astar-planner.v2';
 let storageOK = true;
-const defaultState = () => ({ version: 2, updatedAt: 0, settings: { theme: 'system', overallMethod: 'simple', predAssumption: 'current' }, subjects: makeDefaultSubjects(), assessments: [], upcoming: [], terminal: [], papers: [], insights: {} });
+const defaultState = () => ({ version: 2, updatedAt: 0, settings: { theme: 'system', overallMethod: 'simple', predAssumption: 'current' }, subjects: makeDefaultSubjects(), assessments: [], upcoming: [], terminal: [], papers: [] });
 
 function normalize(raw) {
   const s = defaultState();
@@ -740,14 +749,11 @@ function normalize(raw) {
   s.terminal = arr(raw.terminal).filter(t => t && ids.has(t.subjectId)).map(t => ({ subjectId: t.subjectId, papers: arr(t.papers).map(p => ({
     id: p.id || uid(), name: String(p.name || 'Paper'), weight: nn(p.weight), parts: arr(p.parts).map(c => ({ id: c.id || uid(), name: String(c.name || 'Marks'), max: nn(c.max), pred: nn(c.pred), act: nn(c.act) })),
   })).filter(p => p.parts.length) })).filter((t, i, a) => a.findIndex(x => x.subjectId === t.subjectId) === i);
-  const topics = a => arr(a).filter(x => x && x.topic).map(x => ({ topic: String(x.topic), detail: x.detail ? String(x.detail) : '', ...(x.count != null ? { count: Number(x.count) || 1 } : {}) }));
   s.papers = arr(raw.papers).filter(p => p && ids.has(p.subjectId)).map(p => ({
     id: p.id || uid(), subjectId: p.subjectId, title: String(p.title || 'Paper'), kind: ['internal', 'terminal', 'other'].includes(p.kind) ? p.kind : 'other', date: p.date || '',
     files: arr(p.files).filter(f => f && f.path).map(f => ({ path: String(f.path), name: String(f.name || ''), type: String(f.type || ''), size: Number(f.size) || 0 })),
-    analysis: p.analysis ? { marks: p.analysis.marks || null, summary: String(p.analysis.summary || ''), focus: topics(p.analysis.focus), strengths: topics(p.analysis.strengths), at: Number(p.analysis.at) || 0 } : null,
+    review: arr(p.review).filter(r => r && r.topic).map(r => ({ id: r.id || uid(), q: String(r.q || ''), topic: String(r.topic), outcome: ['full', 'some', 'none'].includes(r.outcome) ? r.outcome : 'full', lost: nn(r.lost), note: r.note ? String(r.note) : '' })),
   }));
-  s.insights = {};
-  for (const [k, v] of Object.entries(raw.insights && typeof raw.insights === 'object' ? raw.insights : {})) if (ids.has(k) && v) s.insights[k] = { summary: String(v.summary || ''), focus: topics(v.focus), strengths: topics(v.strengths), at: Number(v.at) || 0, n: Number(v.n) || 0 };
   return s;
 }
 const activeKey = () => (typeof storageKey === 'function' ? storageKey() : KEY);
@@ -1635,60 +1641,91 @@ function gcalCard() {
       <div class="row"><button class="btn primary" type="submit">${url ? 'Save' : 'Connect'}</button>${url ? `<button class="btn" type="button" data-action="gcal-refresh">Refresh</button><button class="btn ghost danger" type="button" data-action="gcal-remove">Disconnect</button>` : ''}</div></form></div>`;
 }
 
-/* ---------- Papers: scanned tests and exams, with AI feedback ---------- */
-// state.papers   = [{ id, subjectId, title, kind, date, files: [{ path, name, type, size }], analysis: { marks, summary, focus, strengths, at } | null }]
-// state.insights = { [subjectId]: { summary, focus, strengths, at, n } }  (all of a subject's analysed papers combined)
+/* ---------- Papers: scanned tests and exams, with topic tagging ---------- */
+// state.papers = [{ id, subjectId, title, kind, date, files: [{ path, name, type, size }],
+//                   review: [{ id, q, topic, outcome: 'full'|'some'|'none', lost, note }] }]
 // Files live in the private Supabase Storage bucket "papers", under the signed-in person's own folder.
+// "Focus on" and "Done well" are worked out from the tags: no AI, nothing leaves the site.
 const PAPER_KINDS = [['internal', 'Internal test'], ['terminal', 'Terminal exam'], ['other', 'Other']];
 const paperKindLabel = k => (PAPER_KINDS.find(x => x[0] === k) || PAPER_KINDS[2])[1];
 const papersOf = sid => state.papers.filter(p => p.subjectId === sid).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+const OUTCOMES = [['full', 'Full marks'], ['some', 'Lost some'], ['none', 'Lost all']];
 const thumbs = {}; // path -> { url, at }
-const paperBusy = {}; // paperId -> true while the AI is reading it
-let insightBusy = {};
-function topicList(items, kind) {
-  if (!items || !items.length) return '<p class="small muted">Nothing listed.</p>';
-  return `<ul class="topic-list ${kind}">${items.map(x => `<li><div class="strong">${esc(x.topic)}${x.count > 1 ? ` <span class="chip">${x.count} papers</span>` : ''}</div>${x.detail ? `<div class="small muted">${esc(x.detail)}</div>` : ''}</li>`).join('')}</ul>`;
+const SKILLS = ['Exam technique', 'Timing', 'Careless mistakes', 'Reading the question carefully', 'Showing working', 'Using key terms'];
+const SYLLABUS = [
+  [/physic/i, ['Physical quantities and measurement', 'Motion (speed, velocity, acceleration)', 'Mass and weight', 'Density', 'Forces and Newton\'s laws', 'Turning effect and equilibrium', 'Momentum', 'Energy, work and power', 'Energy resources', 'Pressure', 'Kinetic particle model', 'Thermal properties and temperature', 'Transfer of thermal energy', 'General properties of waves', 'Light: reflection and refraction', 'Lenses', 'Electromagnetic spectrum', 'Sound', 'Simple magnetism', 'Electrical quantities', 'Electric circuits', 'Electrical safety', 'Electromagnetic effects', 'Atomic structure', 'Radioactivity', 'Earth and the Solar System', 'Stars and the Universe', 'Practical skills and graphs']],
+  [/chem/i, ['States of matter', 'Atomic structure', 'Ionic bonding', 'Covalent bonding', 'Metallic bonding', 'Formulae and equations', 'Mole calculations', 'Electrolysis', 'Chemical energetics', 'Rates of reaction', 'Reversible reactions and equilibrium', 'Redox', 'Acids, bases and salts', 'Preparation of salts', 'The Periodic Table', 'Group 1 and Group 7', 'Transition elements', 'Properties of metals', 'Reactivity series', 'Extraction of metals', 'Corrosion', 'Water and air', 'Fertilisers', 'Alkanes and alkenes', 'Alcohols and carboxylic acids', 'Polymers', 'Experimental techniques', 'Chromatography', 'Tests for ions and gases']],
+  [/bio/i, ['Characteristics and classification', 'Cell structure', 'Movement into and out of cells', 'Biological molecules', 'Enzymes', 'Photosynthesis', 'Leaf structure', 'Human nutrition and digestion', 'Transport in plants', 'Heart and circulation', 'Blood', 'Diseases and immunity', 'Gas exchange', 'Respiration', 'Excretion and the kidney', 'Nervous system', 'Hormones and homeostasis', 'Tropic responses', 'Drugs', 'Reproduction in plants', 'Reproduction in humans', 'Inheritance and genetics', 'Variation and selection', 'Food chains and webs', 'Nutrient cycles', 'Populations', 'Human influences on ecosystems', 'Biotechnology and genetic modification', 'Practical skills']],
+  [/math/i, ['Number and place value', 'Fractions, decimals and percentages', 'Ratio and proportion', 'Indices and surds', 'Standard form', 'Bounds and estimation', 'Algebraic manipulation', 'Linear equations', 'Simultaneous equations', 'Quadratics', 'Inequalities', 'Sequences', 'Functions', 'Graphs of functions', 'Logarithms and exponentials', 'Coordinate geometry', 'Angles and polygons', 'Circle theorems', 'Similarity and congruence', 'Transformations', 'Vectors', 'Mensuration (area and volume)', 'Trigonometry', 'Sine and cosine rules', 'Sets and Venn diagrams', 'Probability', 'Averages and spread', 'Cumulative frequency and histograms', 'Scatter diagrams and correlation']],
+  [/busin/i, ['Business activity and objectives', 'Types of business organisation', 'Stakeholders', 'Business growth', 'Motivation', 'Organisation and management', 'Recruitment, selection and training', 'Internal and external communication', 'Market research', 'Product and price', 'Place and promotion', 'Marketing strategy', 'Production methods', 'Costs and break-even', 'Quality', 'Location decisions', 'Sources of finance', 'Cash flow forecasting', 'Income statements', 'Statement of financial position', 'Ratio analysis', 'Government economic objectives', 'Environmental and ethical issues', 'International business', 'Evaluation and justification']],
+  [/\bict\b|information|computer/i, ['Computer systems and components', 'Input and output devices', 'Storage devices and media', 'Networks', 'Effects of using IT', 'ICT applications', 'Systems life cycle', 'Safety and security', 'Audience', 'Communication (email, internet)', 'File management', 'Images', 'Layout', 'Styles', 'Proofing', 'Graphs and charts', 'Document production', 'Databases', 'Presentations', 'Spreadsheets: formulas and functions', 'Spreadsheets: modelling and formatting', 'Website authoring (HTML and CSS)']],
+  [/literat/i, ['Poetry: language analysis', 'Poetry: structure and form', 'Poetry comparison', 'Unseen poetry', 'Unseen prose', 'Prose: character', 'Prose: themes', 'Drama: character and dramatic effect', 'Use of quotations', 'Context', 'Essay structure', 'Personal response', 'Writer\'s methods and effects']],
+  [/language|english/i, ['Reading for meaning', 'Inference', 'Summary writing', 'Writer\'s effect and language analysis', 'Directed writing', 'Descriptive writing', 'Narrative writing', 'Argumentative and discursive writing', 'Structure and paragraphing', 'Audience, purpose and register', 'Vocabulary', 'Spelling, punctuation and grammar']],
+  [/hindi/i, ['Reading comprehension', 'Grammar (व्याकरण)', 'Vocabulary', 'Spelling', 'Sentence formation', 'Letter writing', 'Essay writing', 'Translation', 'Listening', 'Speaking']],
+  [/global|perspect/i, ['Research', 'Analysis of issues', 'Evaluation of sources', 'Argument and evidence', 'Different perspectives', 'Reflection', 'Collaboration', 'Communication', 'Written report', 'Team project']],
+];
+function topicsFor(s) {
+  const base = (SYLLABUS.find(([re]) => re.test(s.name) || re.test(s.code || '')) || [null, []])[1];
+  const used = papersOf(s.id).flatMap(p => p.review.map(r => r.topic)).filter(Boolean);
+  return [...new Set([...base, ...used, ...SKILLS])];
+}
+// Topic lists from tags: lost marks → focus; only full marks → done well.
+function topicStats(papers) {
+  const m = new Map();
+  for (const p of papers) for (const r of p.review) {
+    if (!r.topic) continue; const k = r.topic.trim().toLowerCase();
+    const x = m.get(k) || { topic: r.topic.trim(), full: 0, some: 0, none: 0, lost: 0, notes: [], papers: new Set() };
+    x[r.outcome] = (x[r.outcome] || 0) + 1; x.lost += r.lost || 0; x.papers.add(p.id); if (r.note) x.notes.push(r.note);
+    m.set(k, x);
+  }
+  const all = [...m.values()];
+  const focus = all.filter(x => x.some + x.none > 0).sort((a, b) => (b.none * 2 + b.some) - (a.none * 2 + a.some) || b.lost - a.lost || b.papers.size - a.papers.size);
+  const good = all.filter(x => x.some + x.none === 0 && x.full > 0).sort((a, b) => b.full - a.full);
+  return { focus, good, tagged: all.length };
+}
+function statList(items, kind, many) {
+  if (!items.length) return `<p class="small muted">${kind === 'focus' ? 'No lost marks tagged.' : 'No full-mark topics tagged yet.'}</p>`;
+  return `<ul class="topic-list ${kind === 'focus' ? 'focus' : 'good'}">${items.map(x => {
+    const bits = kind === 'focus' ? [x.none ? `${x.none} lost all` : '', x.some ? `${x.some} lost some` : '', x.lost ? `${fmtNum(x.lost)} mark${x.lost === 1 ? '' : 's'} lost` : '', many && x.papers.size > 1 ? `${x.papers.size} papers` : ''] : [`${x.full} full-mark question${x.full === 1 ? '' : 's'}`, many && x.papers.size > 1 ? `${x.papers.size} papers` : ''];
+    return `<li><div class="strong">${esc(x.topic)}</div><div class="xs muted">${bits.filter(Boolean).join(' · ')}</div>${kind === 'focus' && x.notes.length ? `<div class="small" style="margin-top:3px">${x.notes.slice(0, 2).map(esc).join(' · ')}</div>` : ''}</li>`; }).join('')}</ul>`;
 }
 function insightCard(s) {
-  const ins = state.insights[s.id], analysed = papersOf(s.id).filter(p => p.analysis).length;
-  if (!ins) return analysed ? '' : '';
-  return `<div class="card insight-card"><div class="section-head"><h2>What to work on in ${esc(s.name)}</h2>
-      <div class="row"><span class="xs muted">From ${ins.n} analysed paper${ins.n === 1 ? '' : 's'} · ${esc(fmtDate(new Date(ins.at).toISOString().slice(0, 10)))}</span>${analysed > 1 ? `<button class="btn sm" data-action="insights-refresh" data-sid="${s.id}" ${insightBusy[s.id] ? 'disabled' : ''}>${insightBusy[s.id] ? 'Updating…' : 'Update'}</button>` : ''}</div></div>
-    ${ins.summary ? `<p class="small" style="margin:0 0 14px">${esc(ins.summary)}</p>` : ''}
-    <div class="grid cols-2 topic-cols"><div><div class="topic-h bad">${icon('target')}Focus on</div>${topicList(ins.focus, 'focus')}</div><div><div class="topic-h good">${icon('check')}Done well</div>${topicList(ins.strengths, 'good')}</div></div></div>`;
+  const ps = papersOf(s.id), st = topicStats(ps); if (!st.tagged) return '';
+  const n = ps.filter(p => p.review.length).length;
+  return `<div class="card insight-card"><div class="section-head"><h2>What to work on in ${esc(s.name)}</h2><span class="xs muted">From ${n} reviewed paper${n === 1 ? '' : 's'}</span></div>
+    <div class="grid cols-2 topic-cols"><div><div class="topic-h bad">${icon('target')}Focus on</div>${statList(st.focus.slice(0, 10), 'focus', true)}</div><div><div class="topic-h good">${icon('check')}Done well</div>${statList(st.good.slice(0, 10), 'good', true)}</div></div></div>`;
 }
 function paperCardHTML(p) {
-  const s = subjectById(p.subjectId), a = p.analysis;
+  const s = subjectById(p.subjectId), st = topicStats([p]);
+  const got = p.review.length ? `${p.review.filter(r => r.outcome === 'full').length}/${p.review.length} questions full marks` : '';
   const files = p.files.map((f, i) => f.type === 'application/pdf'
     ? `<button class="paper-thumb pdf" data-action="paper-open" data-path="${esc(f.path)}" title="Open ${esc(f.name || 'PDF')}">${icon('assessments')}<span>PDF${p.files.length > 1 ? ' ' + (i + 1) : ''}</span></button>`
     : `<button class="paper-thumb" data-action="paper-open" data-path="${esc(f.path)}" title="Open page ${i + 1}"><img data-thumb="${esc(f.path)}" alt="Page ${i + 1}" ${thumbs[f.path] ? `src="${esc(thumbs[f.path].url)}"` : ''}></button>`).join('');
   return `<div class="card paper-card" id="paper-${p.id}">
-    <div class="section-head"><div><h3 style="margin:0">${esc(p.title)}</h3><div class="row xs muted" style="gap:8px;margin-top:4px">${s ? `<span class="row" style="gap:5px"><span class="dot" style="background:${color(s)}"></span>${esc(s.name)}</span>` : ''}<span class="chip">${esc(paperKindLabel(p.kind))}</span>${p.date ? `<span>${esc(fmtDate(p.date))}</span>` : ''}${a && a.marks ? `<span class="chip primary">${esc(a.marks)}</span>` : ''}</div></div>
-      <div class="row"><button class="btn sm" data-action="paper-analyse" data-id="${p.id}" ${paperBusy[p.id] ? 'disabled' : ''}>${paperBusy[p.id] ? 'Reading your paper…' : a ? 'Analyse again' : 'Analyse with AI'}</button><button class="btn icon ghost danger" data-action="paper-delete" data-id="${p.id}" title="Delete paper" aria-label="Delete paper">${icon('trash')}</button></div></div>
-    <div class="paper-thumbs">${files}</div>
-    ${paperBusy[p.id] ? '<div class="status-line neutral" style="margin-top:12px">' + icon('info') + '<span>The AI is reading your paper. This usually takes 20–60 seconds.</span></div>' : a ? `
-      ${a.summary ? `<p class="small" style="margin:14px 0 10px">${esc(a.summary)}</p>` : ''}
-      <div class="grid cols-2 topic-cols"><div><div class="topic-h bad">${icon('target')}Focus on</div>${topicList(a.focus, 'focus')}</div><div><div class="topic-h good">${icon('check')}Done well</div>${topicList(a.strengths, 'good')}</div></div>` : '<p class="small muted" style="margin:12px 0 0">Not analysed yet.</p>'}
+    <div class="section-head"><div><h3 style="margin:0">${esc(p.title)}</h3><div class="row xs muted" style="gap:8px;margin-top:4px">${s ? `<span class="row" style="gap:5px"><span class="dot" style="background:${color(s)}"></span>${esc(s.name)}</span>` : ''}<span class="chip">${esc(paperKindLabel(p.kind))}</span>${p.date ? `<span>${esc(fmtDate(p.date))}</span>` : ''}${got ? `<span class="chip primary">${got}</span>` : ''}</div></div>
+      <div class="row"><button class="btn sm ${p.review.length ? '' : 'primary'}" data-action="paper-review" data-id="${p.id}">${icon('edit')}${p.review.length ? 'Edit topics' : 'Tag topics'}</button><button class="btn icon ghost danger" data-action="paper-delete" data-id="${p.id}" title="Delete paper" aria-label="Delete paper">${icon('trash')}</button></div></div>
+    ${files ? `<div class="paper-thumbs">${files}</div>` : ''}
+    ${p.review.length ? `<div class="grid cols-2 topic-cols" style="margin-top:12px"><div><div class="topic-h bad">${icon('target')}Focus on</div>${statList(st.focus, 'focus')}</div><div><div class="topic-h good">${icon('check')}Done well</div>${statList(st.good, 'good')}</div></div>`
+      : '<p class="small muted" style="margin:12px 0 0">Tag the topic of each question and whether you lost marks, and this paper will show what to focus on.</p>'}
   </div>`;
 }
+const signInPapers = `<div class="card empty-state"><h2>Sign in to store papers</h2><p class="muted small">Scanned papers are saved to your account, so you need to be signed in.</p></div>`;
 function papersSubjectHTML(s) {
-  if (!auth.session) return `<div class="card empty-state"><h2>Sign in to store papers</h2><p class="muted small">Scanned papers are saved to your account, so you need to be signed in.</p></div>`;
+  if (!auth.session) return signInPapers;
   const list = papersOf(s.id);
   return `${insightCard(s)}
   <div class="row between" style="margin:4px 0"><h2 style="font-size:1.1rem">Papers <span class="muted" style="font-weight:500">(${list.length})</span></h2><button class="btn primary" data-action="paper-add" data-sid="${s.id}">${icon('upload')}Scan or upload a paper</button></div>
-  ${list.length ? list.map(paperCardHTML).join('') : `<div class="card empty-state"><h2>No papers yet</h2><p class="muted small" style="margin:4px 0 14px">Take photos of a marked test or exam, or upload a PDF. The AI reads the marking and your teacher's comments, then lists the topics to focus on and the ones you did well.</p><button class="btn primary" data-action="paper-add" data-sid="${s.id}">${icon('upload')}Scan or upload a paper</button></div>`}`;
+  ${list.length ? list.map(paperCardHTML).join('') : `<div class="card empty-state"><h2>No papers yet</h2><p class="muted small" style="margin:4px 0 14px">Take photos of a marked test or exam, or upload a PDF. Then tag each question's topic and whether you lost marks: the site lists the topics to focus on and the ones you did well.</p><button class="btn primary" data-action="paper-add" data-sid="${s.id}">${icon('upload')}Scan or upload a paper</button></div>`}`;
 }
 function viewPapers(all) {
-  const signedIn = !!auth.session;
-  return `<div class="page-head"><div><div class="eyebrow">Scans, feedback and AI analysis</div><h1>Papers</h1></div>
-    <div class="actions">${signedIn ? `<button class="btn primary" data-action="paper-add">${icon('upload')}Scan or upload a paper</button>` : ''}</div></div>
-  ${!signedIn ? `<div class="card empty-state"><h2>Sign in to store papers</h2><p class="muted small">Scanned papers are saved to your account, so you need to be signed in.</p></div>` : `
-  <div class="grid auto">${state.subjects.map(s => { const n = papersOf(s.id).length, ins = state.insights[s.id];
+  return `<div class="page-head"><div><div class="eyebrow">Scans and what to work on</div><h1>Papers</h1></div>
+    <div class="actions">${auth.session ? `<button class="btn primary" data-action="paper-add">${icon('upload')}Scan or upload a paper</button>` : ''}</div></div>
+  ${!auth.session ? signInPapers : `<div class="grid auto">${state.subjects.map(s => { const ps = papersOf(s.id), st = topicStats(ps);
     return `<div class="card clickable subject-card" data-action="open-subject" data-id="${s.id}" data-tab="papers" role="button" tabindex="0">
-      <div class="head"><div class="title"><span class="dot" style="background:${color(s)}"></span><h3>${esc(s.name)}</h3></div><span class="xs muted">${n} paper${n === 1 ? '' : 's'}</span></div>
-      ${ins ? `<div class="topic-h bad" style="margin-top:6px">${icon('target')}Focus on</div><div class="small">${ins.focus.slice(0, 3).map(x => esc(x.topic)).join(' · ') || '—'}</div>
-        <div class="topic-h good" style="margin-top:8px">${icon('check')}Done well</div><div class="small">${ins.strengths.slice(0, 3).map(x => esc(x.topic)).join(' · ') || '—'}</div>`
-        : `<p class="small muted" style="margin-top:8px">${n ? 'No AI analysis yet.' : 'No papers yet.'}</p>`}
+      <div class="head"><div class="title"><span class="dot" style="background:${color(s)}"></span><h3>${esc(s.name)}</h3></div><span class="xs muted">${ps.length} paper${ps.length === 1 ? '' : 's'}</span></div>
+      ${st.tagged ? `<div class="topic-h bad" style="margin-top:6px">${icon('target')}Focus on</div><div class="small">${st.focus.slice(0, 3).map(x => esc(x.topic)).join(' · ') || '—'}</div>
+        <div class="topic-h good" style="margin-top:8px">${icon('check')}Done well</div><div class="small">${st.good.slice(0, 3).map(x => esc(x.topic)).join(' · ') || '—'}</div>`
+        : `<p class="small muted" style="margin-top:8px">${ps.length ? 'No topics tagged yet.' : 'No papers yet.'}</p>`}
     </div>`; }).join('')}</div>`}`;
 }
 function paperModal(sid) {
@@ -1704,7 +1741,6 @@ function paperModal(sid) {
       <div class="row"><label class="btn"><input type="file" accept="image/*" capture="environment" multiple hidden data-change="paper-files">${icon('upload')}Take photos</label>
         <label class="btn"><input type="file" accept="image/*,application/pdf" multiple hidden data-change="paper-files">Choose files or PDF</label></div>
       <div id="pu-files" class="small muted" style="margin-top:8px">No pages added yet.</div></div>
-    <label class="remember"><input type="checkbox" name="analyse" checked><span>Analyse with AI after uploading</span><span class="xs muted">Lists the topics to focus on and the ones done well</span></label>
     <div class="form-error" id="form-error"></div>
     <div class="modal-foot"><button class="btn" type="button" data-action="modal-close">Cancel</button><button class="btn primary" type="submit">${icon('upload')}Upload</button></div></form>`;
 }
@@ -1712,6 +1748,27 @@ function paperFilesHTML() {
   const f = ui.paperFiles || [];
   if (!f.length) return 'No pages added yet.';
   return `<div class="paper-pending">${f.map((x, i) => `<span class="chip">${esc(x.type === 'application/pdf' ? 'PDF' : 'Page ' + (i + 1))} · ${(x.size / 1048576).toFixed(1)} MB <button type="button" class="chip-x" data-action="paper-unpick" data-i="${i}" aria-label="Remove">×</button></span>`).join('')}</div>`;
+}
+function reviewRowHTML(r, i) {
+  return `<div class="rv-row" data-rv-row>
+    <input class="input rv-q" name="q" value="${esc(r.q || `Q${i + 1}`)}" aria-label="Question" maxlength="12">
+    <input class="input rv-topic" name="topic" list="rv-topics" value="${esc(r.topic || '')}" placeholder="Topic (type or pick)" aria-label="Topic" maxlength="80">
+    <div class="choice-row rv-out" role="radiogroup">${OUTCOMES.map(([v, l]) => `<label class="choice ${v}"><input type="radio" name="out-${r.id}" value="${v}" ${r.outcome === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+    <input class="input rv-lost" name="lost" type="number" min="0" step="0.5" value="${r.lost ?? ''}" placeholder="Marks lost" aria-label="Marks lost" inputmode="decimal">
+    <input class="input rv-note" name="note" value="${esc(r.note || '')}" placeholder="Teacher's comment (optional)" maxlength="200" aria-label="Note">
+    <button type="button" class="btn icon ghost danger" data-action="rv-remove" aria-label="Remove question">${icon('x')}</button></div>`;
+}
+function reviewModal(id) {
+  const p = state.papers.find(x => x.id === id); if (!p) return '';
+  const s = subjectById(p.subjectId);
+  const rows = p.review.length ? p.review : [1, 2, 3, 4, 5].map(() => ({ id: uid(), outcome: 'full' }));
+  return `${modalHead(`Tag topics: ${esc(p.title)}`, 'One row per question. Pick the topic, then tap whether you got full marks.')}
+  <form class="form" data-form="paper-review" data-id="${p.id}" novalidate>
+    <datalist id="rv-topics">${topicsFor(s).map(t => `<option value="${esc(t)}">`).join('')}</datalist>
+    <div id="rv-rows" class="rv-rows">${rows.map(reviewRowHTML).join('')}</div>
+    <div class="row"><button type="button" class="btn sm" data-action="rv-add">${icon('plus')}Add question</button><span class="xs muted">Topics come from the ${esc(s ? s.name : '')} syllabus; you can also type your own.</span></div>
+    <div class="form-error" id="form-error"></div>
+    <div class="modal-foot"><button class="btn" type="button" data-action="modal-close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`;
 }
 // Phone photos are large: shrink to at most 2000 px on the long side as JPEG before uploading.
 async function shrinkImage(file) {
@@ -1724,37 +1781,6 @@ async function shrinkImage(file) {
     const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
     return blob && blob.size < file.size ? new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
   } catch (e) { return file; }
-}
-function aiError(code) {
-  return ({ 'no-key': 'The AI is not switched on yet: the Gemini API key still needs adding in Supabase.', 'bad-key': 'The AI key was rejected. Check GEMINI_API_KEY in Supabase.', busy: 'The free AI limit is reached for now. Try again in a minute, or tomorrow if it keeps happening.', 'too-large': 'These pages are too large for the AI. Try fewer pages.', unsupported: 'The AI can read photos (JPEG, PNG) and PDFs only.', file: 'A page could not be found in storage. Try uploading it again.' })[code] || 'The AI could not read this paper. Try again, or try clearer photos.';
-}
-async function callAI(body) {
-  const { data, error } = await auth.sb.functions.invoke('analyse-paper', { body });
-  if (error) { let code = ''; try { code = (await error.context.json()).error; } catch (e) { /* no body */ } throw new Error(code || 'ai-failed'); }
-  return data;
-}
-async function analysePaper(id) {
-  const p = state.papers.find(x => x.id === id); if (!p || paperBusy[id]) return;
-  const s = subjectById(p.subjectId);
-  paperBusy[id] = true; render();
-  try {
-    const a = await callAI({ mode: 'paper', paths: p.files.map(f => f.path), subject: s ? s.name : '', title: p.title, kind: paperKindLabel(p.kind), date: p.date });
-    const q = state.papers.find(x => x.id === id);
-    if (q) { q.analysis = { ...a, at: Date.now() }; commit(); toast('Paper analysed'); await refreshInsights(p.subjectId); }
-  } catch (e) { toast(aiError(e.message)); }
-  delete paperBusy[id]; render();
-}
-async function refreshInsights(sid) {
-  const s = subjectById(sid); if (!s) return;
-  const done = papersOf(sid).filter(p => p.analysis);
-  if (!done.length) { delete state.insights[sid]; commit(); return; }
-  if (done.length === 1) { const a = done[0].analysis; state.insights[sid] = { summary: a.summary, focus: a.focus, strengths: a.strengths, at: Date.now(), n: 1 }; commit(); return; }
-  insightBusy[sid] = true; render();
-  try {
-    const r = await callAI({ mode: 'summary', subject: s.name, analyses: done.map(p => ({ title: p.title, date: p.date, marks: p.analysis.marks, summary: p.analysis.summary, focus: p.analysis.focus, strengths: p.analysis.strengths })) });
-    state.insights[sid] = { summary: r.summary, focus: r.focus, strengths: r.strengths, at: Date.now(), n: done.length }; commit();
-  } catch (e) { toast(aiError(e.message)); }
-  delete insightBusy[sid]; render();
 }
 async function hydrateThumbs() {
   if (!auth.sb || !auth.session) return;
@@ -2204,8 +2230,9 @@ const actions = {
   'open-subject'(el) { go('subject', { subjectId: el.dataset.id, subjectTab: ['terminal', 'papers'].includes(el.dataset.tab) ? el.dataset.tab : 'internal' }); },
   'paper-add'(el) { if (!auth.session) return toast('Sign in to store papers'); openModal(paperModal(el.dataset.sid || ui.subjectId), { wide: true }); },
   'paper-unpick'(el) { ui.paperFiles.splice(+el.dataset.i, 1); const b = $('#pu-files'); if (b) b.innerHTML = paperFilesHTML(); },
-  'paper-analyse'(el) { analysePaper(el.dataset.id); },
-  'insights-refresh'(el) { refreshInsights(el.dataset.sid); },
+  'paper-review'(el) { openModal(reviewModal(el.dataset.id), { wide: true }); },
+  'rv-add'() { const box = $('#rv-rows'); const n = box.querySelectorAll('[data-rv-row]').length; box.insertAdjacentHTML('beforeend', reviewRowHTML({ id: uid(), q: `Q${n + 1}`, outcome: 'full' }, n)); box.lastElementChild.querySelector('.rv-topic').focus(); },
+  'rv-remove'(el) { el.closest('[data-rv-row]').remove(); },
   async 'paper-open'(el) {
     const w = window.open('', '_blank');
     const { data } = await auth.sb.storage.from('papers').createSignedUrl(el.dataset.path, 3600);
@@ -2213,9 +2240,9 @@ const actions = {
   },
   'paper-delete'(el) {
     const p = state.papers.find(x => x.id === el.dataset.id); if (!p) return;
-    confirmModal(`Delete ${p.title}?`, 'The scanned pages and their AI analysis will be deleted.', 'Delete', async () => {
+    confirmModal(`Delete ${p.title}?`, 'The scanned pages and their topic tags will be deleted.', 'Delete', async () => {
       try { await auth.sb.storage.from('papers').remove(p.files.map(f => f.path)); } catch (e) { /* files may already be gone */ }
-      state.papers = state.papers.filter(x => x !== p); commit(); toast('Paper deleted'); refreshInsights(p.subjectId);
+      state.papers = state.papers.filter(x => x !== p); commit(); toast('Paper deleted');
     });
   },
   'rank-by'(el) { ui.rankBy = el.dataset.by; render(); },
@@ -2487,10 +2514,16 @@ const forms = {
       return setError(/size|large/i.test(e.message || '') ? 'One of the files is too large (15 MB each at most).' : 'Upload failed. Check your connection and try again.');
     }
     const title = f.title.value.trim() || `${paperKindLabel(kind)} · ${fmtDate(f.date.value || todayISO())}`;
-    state.papers.push({ id, subjectId: s.id, title, kind, date: f.date.value || todayISO(), files: out, analysis: null });
+    state.papers.push({ id, subjectId: s.id, title, kind, date: f.date.value || todayISO(), files: out, review: [] });
     ui.paperFiles = []; ui.view = 'subject'; ui.subjectId = s.id; ui.subjectTab = 'papers';
-    closeModal(); commit(); toast(`${title} saved`);
-    if (f.analyse.checked) analysePaper(id);
+    commit(); openModal(reviewModal(id), { wide: true }); toast(`${title} saved. Now tag the topics.`);
+  },
+  'paper-review'(f) {
+    const p = state.papers.find(x => x.id === f.dataset.id); if (!p) return;
+    const rows = [...f.querySelectorAll('[data-rv-row]')].map(r => ({ id: uid(), q: r.querySelector('.rv-q').value.trim(), topic: r.querySelector('.rv-topic').value.trim(),
+      outcome: (r.querySelector('.rv-out input:checked') || {}).value || 'full', lost: Engine.num(r.querySelector('.rv-lost').value), note: r.querySelector('.rv-note').value.trim() })).filter(r => r.topic);
+    for (const r of rows) { if (r.outcome === 'full') r.lost = null; if (r.lost != null && r.lost < 0) r.lost = null; }
+    p.review = rows; closeModal(); commit(); toast(rows.length ? `${rows.length} question${rows.length === 1 ? '' : 's'} tagged` : 'Tags cleared');
   },
   gcal(f) {
     const v = f.url.value.trim().replace(/^webcal:\/\//i, 'https://');
