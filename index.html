@@ -410,6 +410,14 @@ details.details > .details-body { padding: 0 22px 22px; }
 .choice input:checked + span, .chip-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); }
 .choice input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
 .term-other { margin-top: 8px; }
+.chip.grade-xl { font-size: 1.55rem; padding: 4px 16px; border-radius: 14px; line-height: 1.25; }
+.ov-grid.ov-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 720px) { .ov-grid.ov-3 { grid-template-columns: 1fr 1fr; } .chip.grade-xl { font-size: 1.25rem; padding: 3px 12px; } }
+.ev.gcal { display: block; background: var(--surface-2); color: var(--fg); border: 1px dashed var(--border); font-weight: 500; cursor: default; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gcal-dot { background: var(--surface-2) !important; border: 1px dashed var(--muted); }
+.rank-table td.rank-n { font-family: var(--display); font-weight: 700; font-size: 1.2rem; width: 36px; }
+.rank-bar { height: 6px; background: var(--surface-2); border-radius: 99px; overflow: hidden; margin-bottom: 3px; }
+.rank-bar > div { height: 100%; background: var(--primary); border-radius: 99px; }
 .card-open { display: flex; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .card-open .btn { flex: 1; justify-content: center; }
 .term-line { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
@@ -732,8 +740,12 @@ function computeSubject(s) {
   return { subject: s, model, target, analysis, ws, next };
 }
 function computeAll() { return state.subjects.map(computeSubject); }
+// Overall uses real results only: each subject's internal percentage and its actual terminal
+// percentage (averaged when both exist). Terminal predictions never count.
 function overallInfo(all) {
-  return Engine.overall(all.map(c => ({ subject: c.subject, value: c.model.current })), state.settings.overallMethod);
+  const st = all.map(standing);
+  const ov = Engine.overall(st.map(x => ({ subject: x.s, value: x.pct })), state.settings.overallMethod);
+  return { ...ov, tally: gradeTally(st) };
 }
 const PRIO = { impossible: 0, needs: 1, missed: 2, on_track: 3, secured: 4, empty: 5, no_target: 6 };
 function prioSort(a, b) {
@@ -824,6 +836,7 @@ const ICONS = {
   device: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8"/>',
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
   flag: '<path d="M4 22V4h12l-2 4 2 4H4"/>',
+  rankings: '<path d="M8 21V11H3v10h5zM15 21V4h-6v17h6zM21 21v-7h-5v7h5z"/>',
   terminal: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 17l2.2-6h.6L13 17M8.8 15h3.4M16 13v4M14 15h4"/>',
 };
 const icon = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ''}</svg>`;
@@ -831,7 +844,7 @@ const icon = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="non
 const NAV = [
   ['dashboard', 'Dashboard', 'dashboard'], ['assessments', 'Assessments', 'assessments'],
   ['upcoming', 'Upcoming Tests', 'upcoming'], ['calendar', 'Calendar', 'calendar'], ['calc', 'A* Calculator', 'calc'],
-  ['predictions', 'Predictions', 'predictions'], ['settings', 'Settings', 'settings'],
+  ['predictions', 'Predictions', 'predictions'], ['rankings', 'Rankings', 'rankings'], ['settings', 'Settings', 'settings'],
 ];
 const MOBILE_NAV = ['dashboard', 'assessments', 'calc', 'calendar', 'more'];
 
@@ -927,7 +940,7 @@ function breakdown(c) {
     : `Marks-based: ${fmtNum(m.marksObtained)} ÷ ${fmtNum(m.marksMax)} marks = ${fmtPct(m.current, 2)}. Each assessment counts in proportion to its maximum marks.`;
   return `<div class="breakdown">${rows}${total}</div><p class="xs muted" style="margin-top:8px">${note}</p>`;
 }
-const overallChip = ov => `<span class="chip primary" title="${state.settings.overallMethod === 'weighted' ? 'Weighted by subject' : 'Simple average of subjects'}">Overall ${fmtPct(ov.value)}</span>`;
+const overallChip = ov => `<span class="chip primary" title="Actual internal and terminal results, ${state.settings.overallMethod === 'weighted' ? 'weighted by subject' : 'simple average of subjects'}">Overall ${fmtPct(ov.value)}${ov.tally ? ` · ${ov.tally}` : ''}</span>`;
 
 /* ---------- Dashboard ---------- */
 function viewDashboard(all) {
@@ -986,7 +999,7 @@ function viewSubject(all) {
   ${ui.subjectTab === 'terminal' ? termSubjectHTML(s) : `
   <div class="card overview">
     <div class="ov-grid">
-      <div><div class="label">Current</div><div class="row" style="gap:10px"><span class="big">${fmtPct(m.current)}</span>${m.current != null ? gradeChip(m.grade, target.name) : ''}</div><div class="xs muted">${m.current == null ? 'No results yet' : m.mode === 'weighted' ? `Weighted · ${fmtNum(m.Wc)}% of the course done` : `Marks-based · ${fmtNum(m.marksObtained)} / ${fmtNum(m.marksMax)} marks`}</div></div>
+      <div><div class="label">Current</div><div class="row" style="gap:10px"><span class="big">${fmtPct(m.current)}</span>${m.current != null ? gradeChip(m.grade, target.name, 'grade grade-xl') : ''}</div><div class="xs muted">${m.current == null ? 'No results yet' : m.mode === 'weighted' ? `Weighted · ${fmtNum(m.Wc)}% of the course done` : `Marks-based · ${fmtNum(m.marksObtained)} / ${fmtNum(m.marksMax)} marks`}</div></div>
       <div><div class="label">Target</div><div class="row" style="gap:10px"><span class="big">${esc(target.name)}</span><span class="muted">from ${fmtPct(target.min)}</span></div><div class="xs muted">${a.distance == null ? '' : a.distance > 0 ? `${fmtPct(a.distance)} below the boundary` : `${fmtPct(-a.distance)} above the boundary`}</div></div>
     </div>
     ${progressBar(m.current, target.min, fillClass(c))}<div class="bar-labels"><span>${fmtPct(m.current)}</span><span>${esc(target.name)} ${fmtPct(target.min)}</span></div>
@@ -1045,6 +1058,7 @@ function viewUpcoming(all) {
 
 /* ---------- Calendar ---------- */
 function viewCalendar(all) {
+  if (state.settings.gcalUrl && gcal.status === 'idle') setTimeout(() => loadGcal(), 0);
   const { mode, cursor } = ui.cal; const cur = parseISO(cursor) || new Date();
   const evByDate = {}; for (const u of state.upcoming) { if (!u.date) continue; (evByDate[u.date] = evByDate[u.date] || []).push(u); }
   const ev = u => { const s = subjectById(u.subjectId); return `<button class="ev" style="background:${color(s)}" data-action="open-event" data-id="${u.id}" title="${esc(s.name)} — ${esc(u.name)}">${esc(s.name)} — ${esc(u.name)}</button>`; };
@@ -1062,7 +1076,7 @@ function viewCalendar(all) {
       const d = new Date(start); d.setDate(start.getDate() + i); const k = iso(d);
       const other = d.getMonth() !== cur.getMonth();
       const evs = (evByDate[k] || []).sort((a, b) => a.name.localeCompare(b.name));
-      cells += `<div class="cal-cell ${other ? 'other' : ''} ${k === t ? 'today' : ''}"><span class="d">${d.getDate()}</span>${evs.map(ev).join('')}</div>`;
+      cells += `<div class="cal-cell ${other ? 'other' : ''} ${k === t ? 'today' : ''}"><span class="d">${d.getDate()}</span>${evs.map(ev).join('')}${gcalOn(k).map(gcalEv).join('')}</div>`;
     }
     body = `<div class="cal-grid">${DOW.map(d => `<div class="cal-dow">${d}</div>`).join('')}${cells}</div>`;
   } else if (mode === 'week') {
@@ -1073,7 +1087,7 @@ function viewCalendar(all) {
     for (let i = 0; i < 7; i++) {
       const d = new Date(start); d.setDate(start.getDate() + i); const k = iso(d);
       const evs = (evByDate[k] || []);
-      cells += `<div class="cal-cell ${k === t ? 'today' : ''}"><span class="d">${DOW[i]} ${d.getDate()} ${MONTHS[d.getMonth()]}</span>${evs.map(u => { const s = subjectById(u.subjectId); return `<button class="ev" style="background:${color(s)};white-space:normal" data-action="open-event" data-id="${u.id}">${esc(s.name)} — ${esc(u.name)}<br><span style="font-weight:400;opacity:.9">/${fmtNum(u.max)} marks${u.weight != null ? ` · ${fmtNum(u.weight)}%` : ''}</span></button>`; }).join('') || '<span class="xs faint">—</span>'}</div>`;
+      cells += `<div class="cal-cell ${k === t ? 'today' : ''}"><span class="d">${DOW[i]} ${d.getDate()} ${MONTHS[d.getMonth()]}</span>${gcalOn(k).map(gcalEv).join('')}${evs.map(u => { const s = subjectById(u.subjectId); return `<button class="ev" style="background:${color(s)};white-space:normal" data-action="open-event" data-id="${u.id}">${esc(s.name)} — ${esc(u.name)}<br><span style="font-weight:400;opacity:.9">/${fmtNum(u.max)} marks${u.weight != null ? ` · ${fmtNum(u.weight)}%` : ''}</span></button>`; }).join('') || (gcalOn(k).length ? '' : '<span class="xs faint">—</span>')}</div>`;
     }
     body = `<div class="cal-week">${cells}</div>`;
   } else {
@@ -1091,12 +1105,13 @@ function viewCalendar(all) {
       body += '</div>';
     }
   }
-  return `<div class="page-head"><div><div class="eyebrow">Every upcoming test, automatically</div><h1>Calendar</h1></div><div class="actions"><button class="btn primary" data-action="add-upcoming">${icon('plus')}Add upcoming test</button></div></div>
+  return `<div class="page-head"><div><div class="eyebrow">Every upcoming test, automatically</div><h1>Calendar</h1></div><div class="actions">${state.settings.gcalUrl ? `<button class="btn" data-action="gcal-refresh" title="Reload events from Google Calendar">${icon('calendar')}${gcal.status === 'loading' ? 'Loading Google Calendar…' : 'Refresh Google Calendar'}</button>` : auth.session ? `<button class="btn" data-action="nav" data-view="settings">${icon('calendar')}Show Google Calendar</button>` : ''}<button class="btn primary" data-action="add-upcoming">${icon('plus')}Add upcoming test</button></div></div>
   <div class="card"><div class="cal-toolbar"><div class="seg">${['month', 'week', 'list'].map(m => `<button class="${mode === m ? 'active' : ''}" data-action="cal-mode" data-mode="${m}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div>
     <h2 style="font-size:1.1rem">${esc(label)}</h2>
     <div class="row">${mode !== 'list' ? `<button class="btn icon" data-action="cal-nav" data-dir="-1" title="Previous">${icon('left')}</button><button class="btn sm" data-action="cal-today">Today</button><button class="btn icon" data-action="cal-nav" data-dir="1" title="Next">${icon('right')}</button>` : ''}</div></div>
     <div style="margin-top:14px">${body}</div>
-    <div class="legend" style="margin-top:14px">${state.subjects.map(s => `<span><span class="dot" style="background:${color(s)}"></span>${esc(s.name)}</span>`).join('')}</div></div>`;
+    <div class="legend" style="margin-top:14px">${state.subjects.map(s => `<span><span class="dot" style="background:${color(s)}"></span>${esc(s.name)}</span>`).join('')}${gcal.events.length ? '<span><span class="dot gcal-dot"></span>Google Calendar</span>' : ''}</div>
+    ${gcal.status === 'error' && state.settings.gcalUrl ? `<div class="notice" style="margin-top:12px">${esc(gcal.error)}</div>` : ''}</div>`;
 }
 
 /* ---------- A* Calculator ---------- */
@@ -1116,7 +1131,7 @@ function viewCalc(all) {
   ${subjectChips(s.id, 'calc-subject', false)}
   <div class="grid cols-2">
     <div class="card"><div class="label">Now</div>
-      <div class="row" style="gap:10px;margin-top:4px"><span class="big">${fmtPct(m.current)}</span>${m.current != null ? gradeChip(m.grade, target.name) : ''}</div>
+      <div class="row" style="gap:10px;margin-top:4px"><span class="big">${fmtPct(m.current)}</span>${m.current != null ? gradeChip(m.grade, target.name, 'grade grade-xl') : ''}</div>
       <div class="xs muted" style="margin-top:4px">${m.mode === 'weighted' ? `${fmtNum(m.Wc)}% of the course completed · ${fmtNum(m.Wu)}% still to come` : `${fmtNum(m.marksMax)} marks completed · ${fmtNum(m.Wu)} marks still to come`}</div>
       ${progressBar(m.current, target.min, fillClass(c))}<div class="bar-labels"><span>${fmtPct(m.current)}</span><span>${esc(target.name)} ${fmtPct(target.min)}</span></div></div>
     <div class="card"><div class="label">Needed for ${esc(target.name)}</div>${headline}
@@ -1292,7 +1307,7 @@ function termWeightNote(t) {
 }
 function termSubjectHTML(s) {
   const t = termOf(s.id);
-  return `${t ? termCard(s, t, true) : `<div class="card empty-state"><h2>No terminal exam papers yet</h2><p class="muted small" style="margin:4px 0 14px">Add each paper with the mark you expect, then add the real mark when results come back.</p><div class="row" style="justify-content:center"><button class="btn primary" data-action="term-add" data-sid="${s.id}">${icon('plus')}Add paper</button><button class="btn" data-action="term-import">${icon('upload')}Paste from Google Sheets</button></div></div>`}
+  return `${t ? termOverviewCard(s) : ''}${t ? termCard(s, t, true) : `<div class="card empty-state"><h2>No terminal exam papers yet</h2><p class="muted small" style="margin:4px 0 14px">Add each paper with the mark you expect, then add the real mark when results come back.</p><div class="row" style="justify-content:center"><button class="btn primary" data-action="term-add" data-sid="${s.id}">${icon('plus')}Add paper</button><button class="btn" data-action="term-import">${icon('upload')}Paste from Google Sheets</button></div></div>`}
   <div class="card"><div class="section-head"><h2>Terminal grade boundaries</h2><span class="muted small">Separate from the internal boundaries</span></div>
     <form class="form" data-form="term-boundaries" data-id="${s.id}">
       <div class="gb-wrap">${gbEditorHTML(Engine.sortedGrades(termGradesOf(s)), 'term-gb')}</div>
@@ -1420,6 +1435,164 @@ function termImportModal() {
     <div class="modal-foot"><button class="btn" type="button" data-action="modal-close">Cancel</button><button class="btn primary" type="submit">${icon('upload')}Import</button></div></form>`;
 }
 
+/* ---------- Actual standing: internal + terminal (never predictions) ---------- */
+// Position within a subject's grade boundaries: 0–1 inside the top grade, -1–0 one grade down, and so on.
+// This lets subjects with different boundaries be compared and ranked fairly.
+function gradeScore(pct, grades) {
+  if (pct == null) return null;
+  const g = Engine.sortedGrades(grades); if (!g.length) return null;
+  const k = g.findIndex(x => pct >= x.min - 1e-9);
+  if (k === -1) { const lo = g[g.length - 1].min || 1; return -g.length + clamp(pct / lo, 0, 0.999); }
+  const upper = k === 0 ? 100 : g[k - 1].min, span = Math.max(upper - g[k].min, 1e-9);
+  return -k + clamp((pct - g[k].min) / span, 0, 0.999);
+}
+function gradeFromScore(score, grades) {
+  if (score == null) return null; const g = Engine.sortedGrades(grades); const k = -Math.floor(score);
+  return k >= g.length ? null : g[Math.max(0, k)].name;
+}
+function standing(c) {
+  const s = c.subject, ip = c.model.current, tr = termResult(s), tp = tr.ap;
+  const is = gradeScore(ip, s.grades), ts = gradeScore(tp, termGradesOf(s));
+  const scores = [is, ts].filter(v => v != null), pcts = [ip, tp].filter(v => v != null);
+  const score = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
+  return { c, s, ip, ig: c.model.grade, is, tp, tg: tr.ag, ts, tpred: tr.pp, tpredg: tr.pg,
+    pct: pcts.length ? pcts.reduce((a, b) => a + b, 0) / pcts.length : null, score, grade: gradeFromScore(score, s.grades) };
+}
+function gradeTally(list) {
+  const n = {}; for (const x of list) if (x.grade) n[x.grade] = (n[x.grade] || 0) + 1;
+  const order = Engine.sortedGrades(state.subjects[0] ? state.subjects[0].grades : []).map(g => g.name);
+  return Object.entries(n).sort((a, b) => (order.indexOf(a[0]) + 99 * (order.indexOf(a[0]) < 0)) - (order.indexOf(b[0]) + 99 * (order.indexOf(b[0]) < 0))).map(([g, k]) => `${k} ${esc(g)}`).join(' · ');
+}
+
+/* ---------- Rankings ---------- */
+function viewRankings(all) {
+  const by = ui.rankBy || 'combined';
+  const key = { combined: 'score', internal: 'is', terminal: 'ts' }[by];
+  const rows = all.map(standing).sort((a, b) => (b[key] ?? -1e9) - (a[key] ?? -1e9) || a.s.name.localeCompare(b.s.name));
+  const cell = (pct, g, s) => pct == null ? '<span class="muted">—</span>' : `<span class="row" style="gap:8px;flex-wrap:nowrap;justify-content:flex-end"><span class="tnum">${fmtPct(pct)}</span>${gradeChip(g, s.target)}</span>`;
+  const where = sc => { if (sc == null) return ''; const f = sc - Math.floor(sc); return f >= 0.999 ? 'top of the band' : `${Math.round(f * 100)}% through the band`; };
+  let rank = 0, prev = null;
+  const body = rows.map((x, i) => { const v = x[key]; if (v !== prev) { rank = i + 1; prev = v; } const sc = x[key];
+    return `<tr class="link" data-action="open-subject" data-id="${x.s.id}" data-tab="${by === 'terminal' ? 'terminal' : 'internal'}">
+      <td class="rank-n">${sc == null ? '—' : rank}</td>
+      <td><span class="row" style="gap:8px;flex-wrap:nowrap"><span class="dot" style="background:${color(x.s)}"></span><span class="strong">${esc(x.s.name)}</span></span></td>
+      <td class="r">${cell(x.ip, x.ig, x.s)}</td>
+      <td class="r">${x.tp != null ? cell(x.tp, x.tg, x.s) : x.tpred != null ? `<span class="xs muted">predicted ${fmtPct(x.tpred, 0)} ${esc(x.tpredg || '')}</span>` : '<span class="muted">—</span>'}</td>
+      <td class="r">${by === 'combined' ? (x.grade ? `<span class="chip grade ${x.grade === x.s.target ? 'good' : 'primary'}">${esc(x.grade)}</span>` : '<span class="muted">—</span>') : ''}</td>
+      <td style="min-width:150px">${sc == null ? '' : `<div class="rank-bar"><div style="width:${Math.round((sc - Math.floor(sc)) * 100)}%"></div></div><div class="xs muted">${where(sc)}</div>`}</td></tr>`; }).join('');
+  return `<div class="page-head"><div><div class="eyebrow">Best to weakest</div><h1>Rankings</h1></div>
+    <div class="actions"><div class="seg">${[['combined', 'Combined'], ['internal', 'Internal'], ['terminal', 'Terminal']].map(([k, l]) => `<button class="${by === k ? 'active' : ''}" data-action="rank-by" data-by="${k}">${l}</button>`).join('')}</div></div></div>
+  <div class="card"><div class="table-wrap"><table class="t rank-table"><thead><tr><th>#</th><th>Subject</th><th class="r">Internal</th><th class="r">Terminal (actual)</th><th class="r">${by === 'combined' ? 'Combined' : ''}</th><th>Within grade</th></tr></thead><tbody>${body}</tbody></table></div>
+  <p class="xs muted" style="margin-top:12px">Subjects are ranked by where their marks sit inside their own grade boundaries, so a 91% with A* from 90% ranks below an 88% with A* from 80%. ${by === 'combined' ? 'Combined averages the internal and terminal positions; a subject with only one of them uses that one.' : ''} Terminal uses actual marks only, with each subject's terminal boundaries.</p></div>`;
+}
+
+/* ---------- Terminal overview (same layout as the internal one) ---------- */
+function termOverviewCard(s) {
+  const r = termResult(s), gs = termGradesOf(s);
+  const target = Engine.sortedGrades(gs).find(g => g.name === s.target) || Engine.sortedGrades(gs)[0];
+  const now = r.ap != null ? r.ap : r.pp, isActual = r.ap != null;
+  const dist = now != null && target ? target.min - now : null;
+  const kind = now == null ? 'neutral' : dist <= 0 ? 'good' : isActual ? 'bad' : 'warn';
+  const msg = now == null ? 'Add a paper with your predicted marks to see where you stand.' : isActual
+    ? (dist <= 0 ? `${target.name} achieved in the terminal exams.` : `Finished ${fmtPct(dist)} below ${target.name} in the terminal exams.`)
+    : (dist <= 0 ? `Predicted to reach ${target.name}. Add your actual marks when results come back.` : `Predicted ${fmtPct(dist)} below ${target.name}.`);
+  const big = (label, pct, g, sub) => `<div><div class="label">${label}</div><div class="row" style="gap:12px"><span class="big">${fmtPct(pct)}</span>${pct != null ? gradeChip(g, s.target, 'grade grade-xl') : ''}</div><div class="xs muted">${sub}</div></div>`;
+  const nAct = r.parts.filter(p => p.act != null).length;
+  return `<div class="card overview">
+    <div class="ov-grid ov-3">
+      ${big('Actual', r.ap, r.ag, r.ap == null ? 'Waiting for results' : `${nAct} of ${r.parts.length} part${r.parts.length === 1 ? '' : 's'} marked`)}
+      ${big('Predicted', r.pp, r.pg, r.pp == null ? 'No predictions yet' : 'What you expected after the exam')}
+      <div><div class="label">Target</div><div class="row" style="gap:10px"><span class="big">${esc(target ? target.name : '—')}</span><span class="muted">from ${fmtPct(target ? target.min : null)}</span></div><div class="xs muted">Terminal boundary</div></div>
+    </div>
+    ${progressBar(now, target ? target.min : null, kind === 'good' ? 'good' : kind === 'bad' ? 'bad' : kind === 'warn' ? 'warn' : '')}<div class="bar-labels"><span>${now == null ? '' : `${isActual ? 'Actual' : 'Predicted'} ${fmtPct(now)}`}</span><span>${target ? `${esc(target.name)} ${fmtPct(target.min)}` : ''}</span></div>
+    <div style="margin-top:14px"><div class="status-line ${kind}">${icon(kind === 'good' ? 'check' : kind === 'bad' ? 'warn' : kind === 'warn' ? 'target' : 'info')}<span>${esc(msg)}</span></div></div>
+  </div>`;
+}
+
+/* ---------- Google Calendar (read-only, shown on the Calendar page) ---------- */
+const gcal = { status: 'idle', events: [], at: 0, error: '' };
+function icsUnfold(t) { return t.replace(/\r\n/g, '\n').replace(/\n[ \t]/g, ''); }
+function icsText(v) { return String(v || '').replace(/\\n/gi, ' ').replace(/\\([,;\\])/g, '$1').trim(); }
+function icsDate(v, params) {
+  const m = String(v || '').match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?/); if (!m) return null;
+  const allDay = !m[4] || /VALUE=DATE(?!-)/.test(params || '');
+  let d = m[7] ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0))) : new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0));
+  return { d, allDay };
+}
+function parseICS(text, from, to) {
+  const out = []; const lines = icsUnfold(text).split('\n');
+  let ev = null;
+  for (const line of lines) {
+    if (line === 'BEGIN:VEVENT') { ev = { ex: [] }; continue; }
+    if (line === 'END:VEVENT') { if (ev && ev.start && !/CANCELLED/i.test(ev.status || '')) expandEvent(ev, from, to, out); ev = null; continue; }
+    if (!ev) continue;
+    const i = line.indexOf(':'); if (i < 0) continue;
+    const head = line.slice(0, i), val = line.slice(i + 1); const [name, ...ps] = head.split(';'); const params = ps.join(';');
+    if (name === 'SUMMARY') ev.title = icsText(val);
+    else if (name === 'DTSTART') ev.start = icsDate(val, params);
+    else if (name === 'DTEND') ev.end = icsDate(val, params);
+    else if (name === 'RRULE') ev.rrule = Object.fromEntries(val.split(';').map(x => x.split('=')));
+    else if (name === 'EXDATE') for (const x of val.split(',')) { const e = icsDate(x, params); if (e) ev.ex.push(iso(e.d)); }
+    else if (name === 'STATUS') ev.status = val;
+    else if (name === 'RECURRENCE-ID') ev.recurrence = true;
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || ''));
+}
+function expandEvent(ev, from, to, out) {
+  const start = ev.start.d, allDay = ev.start.allDay;
+  const durDays = ev.end && allDay ? Math.max(1, Math.round((ev.end.d - start) / 864e5)) : 1;
+  const time = allDay ? '' : `${String(start.getHours()).padStart(2, '0')}:${String(start.getMinutes()).padStart(2, '0')}`;
+  const push = d => { for (let k = 0; k < durDays; k++) { const x = new Date(d); x.setDate(d.getDate() + k); const key = iso(x); if (x >= from && x <= to && !ev.ex.includes(iso(d))) out.push({ date: key, time, title: ev.title || '(No title)' }); } };
+  const r = ev.rrule; if (!r) { push(start); return; }
+  const freq = r.FREQ, step = Math.max(1, +r.INTERVAL || 1), until = r.UNTIL ? icsDate(r.UNTIL).d : null, count = +r.COUNT || Infinity;
+  const days = r.BYDAY ? r.BYDAY.split(',').map(x => ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'].indexOf(x.slice(-2))).filter(x => x >= 0) : null;
+  let n = 0; const cur = new Date(start);
+  for (let guard = 0; guard < 3000 && n < count; guard++) {
+    if (until && cur > until) break; if (cur > to) break;
+    if (freq === 'WEEKLY' && days && days.length) {
+      const wk = new Date(cur); wk.setDate(cur.getDate() - cur.getDay());
+      for (const dw of days.sort()) { const d = new Date(wk); d.setDate(wk.getDate() + dw); d.setHours(start.getHours(), start.getMinutes());
+        if (d < start || (until && d > until) || n >= count) continue; n++; push(d); }
+      cur.setDate(cur.getDate() + 7 * step); continue;
+    }
+    n++; push(new Date(cur));
+    if (freq === 'DAILY') cur.setDate(cur.getDate() + step); else if (freq === 'WEEKLY') cur.setDate(cur.getDate() + 7 * step);
+    else if (freq === 'MONTHLY') cur.setMonth(cur.getMonth() + step); else if (freq === 'YEARLY') cur.setFullYear(cur.getFullYear() + step); else break;
+  }
+}
+async function loadGcal(force) {
+  const url = state.settings.gcalUrl;
+  if (!url) { gcal.status = 'idle'; gcal.events = []; return; }
+  if (!auth.sb || !auth.session) { gcal.status = 'error'; gcal.error = 'Sign in to show your Google Calendar.'; return; }
+  if (!force && gcal.status === 'ready' && Date.now() - gcal.at < 10 * 60e3) return;
+  gcal.status = 'loading'; if (ui.view === 'calendar') render();
+  try {
+    const { data, error } = await auth.sb.functions.invoke('gcal', { body: { url } });
+    if (error) throw error;
+    const text = typeof data === 'string' ? data : (data instanceof Blob ? await data.text() : '');
+    const from = new Date(); from.setDate(from.getDate() - 120); const to = new Date(); to.setDate(to.getDate() + 400);
+    gcal.events = parseICS(text, from, to); gcal.status = 'ready'; gcal.at = Date.now(); gcal.error = '';
+  } catch (e) {
+    gcal.status = 'error'; gcal.error = 'Could not read that Google Calendar address. Check it is the "Secret address in iCal format" and try again.';
+  }
+  if (['calendar', 'settings', 'dashboard'].includes(ui.view)) render();
+}
+function gcalOn(date) { return gcal.events.filter(e => e.date === date); }
+const gcalEv = e => `<span class="ev gcal" title="Google Calendar: ${esc(e.title)}">${e.time ? `<b>${esc(e.time)}</b> ` : ''}${esc(e.title)}</span>`;
+function gcalCard() {
+  const url = state.settings.gcalUrl || '';
+  const st = !url ? '' : gcal.status === 'loading' ? '<span class="chip">Loading…</span>' : gcal.status === 'ready' ? `<span class="chip good">${gcal.events.length} events shown</span>` : gcal.status === 'error' ? `<span class="chip bad">Not connected</span>` : '';
+  return `<div class="card"><div class="row between"><h2>Google Calendar</h2>${st}</div>
+    <p class="muted small" style="margin:4px 0 12px">Show your Google Calendar events on this site's Calendar page. They are read-only here: change them in Google Calendar.</p>
+    ${gcal.status === 'error' && url ? `<div class="notice" style="margin-bottom:12px">${esc(gcal.error)}</div>` : ''}
+    <form class="form" data-form="gcal" novalidate><div class="field"><label for="gcal-url">Secret address in iCal format</label><input id="gcal-url" name="url" class="input" type="url" value="${esc(url)}" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" autocomplete="off"></div>
+      <details class="details" style="border:0;padding:0"><summary style="padding:0"><span class="small strong">Where do I find this?</span></summary><ol class="small muted" style="margin:8px 0 0;padding-left:18px;line-height:1.7">
+        <li>Open Google Calendar on a computer and click the gear → <b>Settings</b>.</li><li>On the left, under <b>Settings for my calendars</b>, click your calendar.</li>
+        <li>Scroll to <b>Integrate calendar</b> and copy <b>Secret address in iCal format</b>.</li><li>Paste it above and press Connect. Keep it private: anyone with it can see that calendar.</li></ol></details>
+      <div class="form-error" id="form-error"></div>
+      <div class="row"><button class="btn primary" type="submit">${url ? 'Save' : 'Connect'}</button>${url ? `<button class="btn" type="button" data-action="gcal-refresh">Refresh</button><button class="btn ghost danger" type="button" data-action="gcal-remove">Disconnect</button>` : ''}</div></form></div>`;
+}
+
 /* ---------- Settings ---------- */
 function viewSettings(all) {
   const th = state.settings.theme, om = state.settings.overallMethod;
@@ -1433,6 +1606,7 @@ function viewSettings(all) {
       ${om === 'weighted' ? `<div class="stack" style="gap:6px">${state.subjects.map(s => `<div class="row between"><span class="row" style="gap:6px"><span class="dot" style="background:${color(s)}"></span>${esc(s.name)}</span><div class="inline-num"><input type="number" min="0" max="100" step="0.5" value="${s.weight ?? ''}" placeholder="0" data-live="subject-weight" data-id="${s.id}" aria-label="Weight for ${esc(s.name)}"><span class="muted">%</span></div></div>`).join('')}<div id="weights-sum" class="small" style="margin-top:6px">${weightsSumText(W)}</div></div>` : '<p class="small muted">Every subject counts equally.</p>'}</div>
   </div>
   ${typeof accountCard === 'function' ? accountCard() : ''}
+  ${auth.session ? gcalCard() : ''}
   <div class="card"><h2>Data</h2><p class="muted small" style="margin:4px 0 12px">Everything is saved automatically in this browser${storageOK ? '' : ' (storage is currently unavailable)'}. Export a backup to move it to another device.</p>
     <div class="row"><button class="btn" data-action="export">${icon('download')}Export</button><button class="btn" data-action="import">${icon('upload')}Import</button><button class="btn" data-action="load-demo">Load sample data</button><button class="btn" data-action="start-wizard">Set up subjects again</button><button class="btn danger" data-action="reset">${icon('trash')}Reset</button></div>
     <p class="xs muted" style="margin-top:10px">${state.subjects.length} subjects · ${state.assessments.length} results · ${state.upcoming.length} upcoming tests</p></div>
@@ -1603,6 +1777,7 @@ async function afterSignIn() {
   }
   cloud.loading = false;
   applyTheme(); ui.view = 'dashboard'; ui.modal = null; renderModal(); render({ top: true });
+  if (state.settings.gcalUrl) loadGcal(true);
 }
 async function refreshFromRemote() {
   if (!auth.session || !cloud.loaded || cloud.busy) return;
@@ -1624,6 +1799,7 @@ const authStorage = {
 };
 function setRemember(on) { try { localStorage.setItem(REMEMBER_KEY, on ? '1' : '0'); } catch (e) { /* storage unavailable */ } }
 function signedOutState() {
+  gcal.status = 'idle'; gcal.events = [];
   try { const k = storageKey(); if (k) localStorage.removeItem(k); } catch (e) { /* ignore */ }
   auth.session = null; auth.recovery = false; cloud.loaded = false; cloud.loading = false; cloud.status = 'local';
   state = defaultState(); auth.status = 'out'; auth.mode = 'signin'; ui.view = 'dashboard'; ui.modal = null; renderModal(); render({ top: true });
@@ -1807,14 +1983,14 @@ function render(opts = {}) {
   if (typeof authGate === 'function') { const gate = authGate(); if (gate) { app.innerHTML = gate; return; } }
   if (!state.subjects.length) { app.innerHTML = viewSetup(); return; }
   const all = computeAll(); const ov = overallInfo(all);
-  const views = { dashboard: viewDashboard, subjects: viewDashboard, subject: viewSubject, assessments: viewAssessments, upcoming: viewUpcoming, calendar: viewCalendar, calc: viewCalc, predictions: viewPredictions, terminal: viewDashboard, settings: viewSettings };
+  const views = { dashboard: viewDashboard, subjects: viewDashboard, subject: viewSubject, assessments: viewAssessments, upcoming: viewUpcoming, calendar: viewCalendar, calc: viewCalc, predictions: viewPredictions, rankings: viewRankings, terminal: viewDashboard, settings: viewSettings };
   const content = (views[ui.view] || viewDashboard)(all);
   const activeNav = ['subject', 'subjects', 'terminal'].includes(ui.view) ? 'dashboard' : ui.view;
   app.innerHTML = `<div class="frame">
     <aside class="sidebar"><div class="brand"><div class="logo">A*</div><div><div class="name">A* Planner</div><div class="sub">Grade tracker</div></div></div>
       ${NAV.map(([v, l, ic]) => `<button class="nav-item ${activeNav === v ? 'active' : ''}" data-action="nav" data-view="${v}">${icon(ic)}${l}</button>`).join('')}
       <div class="spacer"></div>
-      <div class="side-foot"><div class="overall-mini"><div class="eyebrow">Overall</div><div class="v" id="side-overall">${fmtPct(ov.value)}</div><div class="xs muted">${ov.method === 'weighted' ? 'Weighted subjects' : 'Simple average'}</div></div>
+      <div class="side-foot"><div class="overall-mini"><div class="eyebrow">Overall</div><div class="v" id="side-overall">${fmtPct(ov.value)}</div><div class="xs muted">Actual internal + terminal</div>${ov.tally ? `<div class="xs strong" style="margin-top:4px">${ov.tally}</div>` : ''}</div>
         <div class="save-status" data-save-status>${saveStatusHTML()}</div>${typeof accountHTML === 'function' ? accountHTML() : ''}
         <button class="nav-item" data-action="toggle-theme">${icon(isDarkNow() ? 'sun' : 'moon')}${isDarkNow() ? 'Light mode' : 'Dark mode'}</button></div></aside>
     <div style="min-width:0"><div class="topbar"><div class="brand"><div class="logo">A*</div><div><div class="name">A* Planner</div></div></div><div class="row"><span class="save-status compact" data-save-status>${saveStatusHTML(true)}</span><span class="chip primary" id="top-overall">${fmtPct(ov.value)}</span><button class="btn icon ghost" data-action="toggle-theme" aria-label="Toggle theme">${icon(isDarkNow() ? 'sun' : 'moon')}</button></div></div>
@@ -1848,6 +2024,9 @@ const actions = {
   'set-theme'(el) { state.settings.theme = el.dataset.value; commit(); },
   'set-overall'(el) { state.settings.overallMethod = el.dataset.value; commit(); },
   'open-subject'(el) { go('subject', { subjectId: el.dataset.id, subjectTab: el.dataset.tab === 'terminal' ? 'terminal' : 'internal' }); },
+  'rank-by'(el) { ui.rankBy = el.dataset.by; render(); },
+  'gcal-refresh'() { loadGcal(true); },
+  'gcal-remove'() { state.settings.gcalUrl = ''; gcal.events = []; gcal.status = 'idle'; commit(); toast('Google Calendar disconnected'); },
   'subject-tab'(el) { ui.subjectTab = el.dataset.tab; render(); },
   'term-copy-gb'(el) { const s = subjectById(el.dataset.id); if (!s) return; confirmModal('Copy the internal boundaries?', `${s.name}'s terminal boundaries will be replaced with its internal ones.`, 'Copy', () => { s.termGrades = s.grades.map(g => ({ ...g })); commit(); toast('Terminal boundaries now match internal'); }); },
   'open-calc'(el) { ui.calc = { subjectId: el.dataset.id, testId: null, marks: null }; go('calc'); },
@@ -2072,6 +2251,11 @@ const forms = {
     const names = grades.map(g => g.name); if (new Set(names).size !== names.length) return setError('Grade names must be unique.');
     s.grades = grades; s.target = grades.some(g => g.name === f.target.value) ? f.target.value : grades[0].name;
     commit(); toast('Grade boundaries saved');
+  },
+  gcal(f) {
+    const v = f.url.value.trim().replace(/^webcal:\/\//i, 'https://');
+    if (v && !/^https:\/\/calendar\.google\.com\/calendar\/ical\/.+\.ics$/i.test(v)) return setError('Paste the "Secret address in iCal format" from Google Calendar. It starts with https://calendar.google.com/calendar/ical/ and ends in .ics.');
+    state.settings.gcalUrl = v; commit(); loadGcal(true); toast(v ? 'Google Calendar connected' : 'Google Calendar disconnected');
   },
   'term-boundaries'(f) {
     const s = subjectById(f.dataset.id); if (!s) return;
