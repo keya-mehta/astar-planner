@@ -69,3 +69,8 @@ Each account's grades are stored as one row in your Supabase project. The databa
 - **Sign-up says to check your email, but no email arrives**: turn **Confirm email** off (Part 1 step 4), or wait an hour (free email sending is rate-limited).
 - **Password reset link opens a broken page**: set the Site URL and Redirect URL (Part 2 step 7) to your exact site address.
 - **Changes not appearing on another device**: the other device picks them up when its tab is next opened or focused.
+
+
+## Publishing updates
+
+Browsers may keep an old copy of the page for a few minutes after GitHub Pages updates it. `version.json` is checked on every visit, so when you change the site, set the same new value in `version.json` (`v`) and in `index.html` (`APP_VERSION`); visitors with an old copy are then reloaded onto the new one automatically.

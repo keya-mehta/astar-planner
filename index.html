@@ -441,6 +441,21 @@ details.details > .details-body { padding: 0 22px 22px; }
 </head>
 <body>
 <div id="app"></div>
+<script>
+/* Always open the newest version. GitHub Pages lets browsers reuse an old copy of this page for up to
+   10 minutes after an update; version.json is never cached, so a mismatch reloads the new page.
+   When publishing a change, update APP_VERSION here and "v" in version.json to the same new value. */
+(function () {
+  var APP_VERSION = '2026-12-15.2';
+  try {
+    fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      if (!j || !j.v || j.v === APP_VERSION) return;
+      var u = new URL(location.href); if (u.searchParams.get('v') === j.v) return;
+      u.searchParams.set('v', j.v); location.replace(u.toString());
+    }).catch(function () {});
+  } catch (e) { /* offline or old browser: keep the page as it is */ }
+})();
+</script>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
 <script>
