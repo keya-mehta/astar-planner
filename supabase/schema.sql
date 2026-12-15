@@ -46,3 +46,16 @@ create trigger auto_confirm_user_on_signup
 
 -- The trigger function is only for the sign-up trigger; nobody calls it through the API.
 revoke execute on function public.auto_confirm_user() from public, anon, authenticated;
+
+-- Scanned papers: private storage bucket, each person can only reach their own folder (papers/<user id>/...).
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('papers', 'papers', false, 15728640, array['image/jpeg','image/png','image/webp','image/heic','image/heif','application/pdf'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+drop policy if exists "papers: read own" on storage.objects;
+drop policy if exists "papers: insert own" on storage.objects;
+drop policy if exists "papers: update own" on storage.objects;
+drop policy if exists "papers: delete own" on storage.objects;
+create policy "papers: read own" on storage.objects for select to authenticated using (bucket_id = 'papers' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "papers: insert own" on storage.objects for insert to authenticated with check (bucket_id = 'papers' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "papers: update own" on storage.objects for update to authenticated using (bucket_id = 'papers' and (storage.foldername(name))[1] = auth.uid()::text) with check (bucket_id = 'papers' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "papers: delete own" on storage.objects for delete to authenticated using (bucket_id = 'papers' and (storage.foldername(name))[1] = auth.uid()::text);

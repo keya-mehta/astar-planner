@@ -410,6 +410,19 @@ details.details > .details-body { padding: 0 22px 22px; }
 .choice input:checked + span, .chip-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); }
 .choice input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
 .term-other { margin-top: 8px; }
+.paper-thumbs { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0; }
+.paper-thumb { flex: 0 0 auto; width: 92px; height: 120px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); overflow: hidden; padding: 0; cursor: zoom-in; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-weight: 600; font-size: .8rem; }
+.paper-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.topic-h { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: .85rem; margin-bottom: 6px; }
+.topic-h svg { width: 16px; height: 16px; }
+.topic-h.bad { color: var(--bad); } .topic-h.good { color: var(--good); }
+.topic-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.topic-list li { padding: 9px 11px; border-radius: 10px; background: var(--surface-2); border-left: 3px solid var(--border); }
+.topic-list.focus li { border-left-color: var(--bad); } .topic-list.good li { border-left-color: var(--good); }
+.insight-card { border: 1px solid var(--primary-soft); }
+.paper-pending { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-x { border: 0; background: none; cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 0 0 4px; color: inherit; }
+@media (max-width: 720px) { .topic-cols { grid-template-columns: 1fr !important; } }
 .gb-auto { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 10px 0 4px; padding: 10px 12px; background: var(--primary-soft); border-radius: 10px; }
 .gb-auto select { width: auto; padding: 4px 8px; }
 .gb-row.flash input { animation: gbflash .9s ease; }
@@ -450,7 +463,7 @@ details.details > .details-body { padding: 0 22px 22px; }
    10 minutes after an update; version.json is never cached, so a mismatch reloads the new page.
    When publishing a change, update APP_VERSION here and "v" in version.json to the same new value. */
 (function () {
-  var APP_VERSION = '2026-12-15.3';
+  var APP_VERSION = '2026-12-15.4';
   try {
     fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
       if (!j || !j.v || j.v === APP_VERSION) return;
@@ -696,7 +709,7 @@ const makeDefaultSubjects = () => DEFAULT_SUBJECTS.map(([name, code], i) => ({ i
 /* ---------- State ---------- */
 const KEY = 'astar-planner.v2';
 let storageOK = true;
-const defaultState = () => ({ version: 2, updatedAt: 0, settings: { theme: 'system', overallMethod: 'simple', predAssumption: 'current' }, subjects: makeDefaultSubjects(), assessments: [], upcoming: [], terminal: [] });
+const defaultState = () => ({ version: 2, updatedAt: 0, settings: { theme: 'system', overallMethod: 'simple', predAssumption: 'current' }, subjects: makeDefaultSubjects(), assessments: [], upcoming: [], terminal: [], papers: [], insights: {} });
 
 function normalize(raw) {
   const s = defaultState();
@@ -727,6 +740,14 @@ function normalize(raw) {
   s.terminal = arr(raw.terminal).filter(t => t && ids.has(t.subjectId)).map(t => ({ subjectId: t.subjectId, papers: arr(t.papers).map(p => ({
     id: p.id || uid(), name: String(p.name || 'Paper'), weight: nn(p.weight), parts: arr(p.parts).map(c => ({ id: c.id || uid(), name: String(c.name || 'Marks'), max: nn(c.max), pred: nn(c.pred), act: nn(c.act) })),
   })).filter(p => p.parts.length) })).filter((t, i, a) => a.findIndex(x => x.subjectId === t.subjectId) === i);
+  const topics = a => arr(a).filter(x => x && x.topic).map(x => ({ topic: String(x.topic), detail: x.detail ? String(x.detail) : '', ...(x.count != null ? { count: Number(x.count) || 1 } : {}) }));
+  s.papers = arr(raw.papers).filter(p => p && ids.has(p.subjectId)).map(p => ({
+    id: p.id || uid(), subjectId: p.subjectId, title: String(p.title || 'Paper'), kind: ['internal', 'terminal', 'other'].includes(p.kind) ? p.kind : 'other', date: p.date || '',
+    files: arr(p.files).filter(f => f && f.path).map(f => ({ path: String(f.path), name: String(f.name || ''), type: String(f.type || ''), size: Number(f.size) || 0 })),
+    analysis: p.analysis ? { marks: p.analysis.marks || null, summary: String(p.analysis.summary || ''), focus: topics(p.analysis.focus), strengths: topics(p.analysis.strengths), at: Number(p.analysis.at) || 0 } : null,
+  }));
+  s.insights = {};
+  for (const [k, v] of Object.entries(raw.insights && typeof raw.insights === 'object' ? raw.insights : {})) if (ids.has(k) && v) s.insights[k] = { summary: String(v.summary || ''), focus: topics(v.focus), strengths: topics(v.strengths), at: Number(v.at) || 0, n: Number(v.n) || 0 };
   return s;
 }
 const activeKey = () => (typeof storageKey === 'function' ? storageKey() : KEY);
@@ -866,7 +887,7 @@ const icon = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="non
 const NAV = [
   ['dashboard', 'Dashboard', 'dashboard'], ['assessments', 'Assessments', 'assessments'],
   ['upcoming', 'Upcoming Tests', 'upcoming'], ['calendar', 'Calendar', 'calendar'], ['calc', 'A* Calculator', 'calc'],
-  ['rankings', 'Rankings', 'rankings'], ['settings', 'Settings', 'settings'],
+  ['papers', 'Papers', 'upload'], ['rankings', 'Rankings', 'rankings'], ['settings', 'Settings', 'settings'],
 ];
 const MOBILE_NAV = ['dashboard', 'assessments', 'calc', 'calendar', 'more'];
 
@@ -1019,8 +1040,8 @@ function viewSubject(all) {
   <div><button class="btn ghost sm" data-action="nav" data-view="dashboard">${icon('left')}All subjects</button></div>
   <div class="page-head"><div class="row" style="gap:12px"><span class="dot" style="background:${color(s)};width:14px;height:14px"></span><div>${s.code && s.code.toLowerCase() !== s.name.toLowerCase() ? `<div class="eyebrow">${esc(s.code)}</div>` : ''}<h1>${esc(s.name)}</h1></div></div>
     <div class="actions"><button class="btn" data-action="edit-subject" data-id="${s.id}">${icon('edit')}Rename</button><button class="btn danger" data-action="delete-subject" data-id="${s.id}">${icon('trash')}Delete</button></div></div>
-  <div class="subject-tabs seg" role="tablist">${[['internal', 'Internal grades', 'assessments'], ['terminal', 'Terminal exams', 'terminal']].map(([k, l, ic]) => `<button role="tab" aria-selected="${ui.subjectTab === k}" class="${ui.subjectTab === k ? 'active' : ''}" data-action="subject-tab" data-tab="${k}">${icon(ic)}${l}</button>`).join('')}</div>
-  ${ui.subjectTab === 'terminal' ? termSubjectHTML(s) : `
+  <div class="subject-tabs seg" role="tablist">${[['internal', 'Internal grades', 'assessments'], ['terminal', 'Terminal exams', 'terminal'], ['papers', 'Papers & feedback', 'upload']].map(([k, l, ic]) => `<button role="tab" aria-selected="${ui.subjectTab === k}" class="${ui.subjectTab === k ? 'active' : ''}" data-action="subject-tab" data-tab="${k}">${icon(ic)}${l}</button>`).join('')}</div>
+  ${ui.subjectTab === 'terminal' ? termSubjectHTML(s) : ui.subjectTab === 'papers' ? papersSubjectHTML(s) : `
   <div class="card overview">
     <div class="ov-grid">
       <div><div class="label">Current</div><div class="row" style="gap:10px"><span class="big">${fmtPct(m.current)}</span>${m.current != null ? gradeChip(m.grade, target.name, 'grade grade-xl') : ''}</div><div class="xs muted">${m.current == null ? 'No results yet' : m.mode === 'weighted' ? `Weighted · ${fmtNum(m.Wc)}% of the course done` : `Marks-based · ${fmtNum(m.marksObtained)} / ${fmtNum(m.marksMax)} marks`}</div></div>
@@ -1614,6 +1635,138 @@ function gcalCard() {
       <div class="row"><button class="btn primary" type="submit">${url ? 'Save' : 'Connect'}</button>${url ? `<button class="btn" type="button" data-action="gcal-refresh">Refresh</button><button class="btn ghost danger" type="button" data-action="gcal-remove">Disconnect</button>` : ''}</div></form></div>`;
 }
 
+/* ---------- Papers: scanned tests and exams, with AI feedback ---------- */
+// state.papers   = [{ id, subjectId, title, kind, date, files: [{ path, name, type, size }], analysis: { marks, summary, focus, strengths, at } | null }]
+// state.insights = { [subjectId]: { summary, focus, strengths, at, n } }  (all of a subject's analysed papers combined)
+// Files live in the private Supabase Storage bucket "papers", under the signed-in person's own folder.
+const PAPER_KINDS = [['internal', 'Internal test'], ['terminal', 'Terminal exam'], ['other', 'Other']];
+const paperKindLabel = k => (PAPER_KINDS.find(x => x[0] === k) || PAPER_KINDS[2])[1];
+const papersOf = sid => state.papers.filter(p => p.subjectId === sid).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+const thumbs = {}; // path -> { url, at }
+const paperBusy = {}; // paperId -> true while the AI is reading it
+let insightBusy = {};
+function topicList(items, kind) {
+  if (!items || !items.length) return '<p class="small muted">Nothing listed.</p>';
+  return `<ul class="topic-list ${kind}">${items.map(x => `<li><div class="strong">${esc(x.topic)}${x.count > 1 ? ` <span class="chip">${x.count} papers</span>` : ''}</div>${x.detail ? `<div class="small muted">${esc(x.detail)}</div>` : ''}</li>`).join('')}</ul>`;
+}
+function insightCard(s) {
+  const ins = state.insights[s.id], analysed = papersOf(s.id).filter(p => p.analysis).length;
+  if (!ins) return analysed ? '' : '';
+  return `<div class="card insight-card"><div class="section-head"><h2>What to work on in ${esc(s.name)}</h2>
+      <div class="row"><span class="xs muted">From ${ins.n} analysed paper${ins.n === 1 ? '' : 's'} · ${esc(fmtDate(new Date(ins.at).toISOString().slice(0, 10)))}</span>${analysed > 1 ? `<button class="btn sm" data-action="insights-refresh" data-sid="${s.id}" ${insightBusy[s.id] ? 'disabled' : ''}>${insightBusy[s.id] ? 'Updating…' : 'Update'}</button>` : ''}</div></div>
+    ${ins.summary ? `<p class="small" style="margin:0 0 14px">${esc(ins.summary)}</p>` : ''}
+    <div class="grid cols-2 topic-cols"><div><div class="topic-h bad">${icon('target')}Focus on</div>${topicList(ins.focus, 'focus')}</div><div><div class="topic-h good">${icon('check')}Done well</div>${topicList(ins.strengths, 'good')}</div></div></div>`;
+}
+function paperCardHTML(p) {
+  const s = subjectById(p.subjectId), a = p.analysis;
+  const files = p.files.map((f, i) => f.type === 'application/pdf'
+    ? `<button class="paper-thumb pdf" data-action="paper-open" data-path="${esc(f.path)}" title="Open ${esc(f.name || 'PDF')}">${icon('assessments')}<span>PDF${p.files.length > 1 ? ' ' + (i + 1) : ''}</span></button>`
+    : `<button class="paper-thumb" data-action="paper-open" data-path="${esc(f.path)}" title="Open page ${i + 1}"><img data-thumb="${esc(f.path)}" alt="Page ${i + 1}" ${thumbs[f.path] ? `src="${esc(thumbs[f.path].url)}"` : ''}></button>`).join('');
+  return `<div class="card paper-card" id="paper-${p.id}">
+    <div class="section-head"><div><h3 style="margin:0">${esc(p.title)}</h3><div class="row xs muted" style="gap:8px;margin-top:4px">${s ? `<span class="row" style="gap:5px"><span class="dot" style="background:${color(s)}"></span>${esc(s.name)}</span>` : ''}<span class="chip">${esc(paperKindLabel(p.kind))}</span>${p.date ? `<span>${esc(fmtDate(p.date))}</span>` : ''}${a && a.marks ? `<span class="chip primary">${esc(a.marks)}</span>` : ''}</div></div>
+      <div class="row"><button class="btn sm" data-action="paper-analyse" data-id="${p.id}" ${paperBusy[p.id] ? 'disabled' : ''}>${paperBusy[p.id] ? 'Reading your paper…' : a ? 'Analyse again' : 'Analyse with AI'}</button><button class="btn icon ghost danger" data-action="paper-delete" data-id="${p.id}" title="Delete paper" aria-label="Delete paper">${icon('trash')}</button></div></div>
+    <div class="paper-thumbs">${files}</div>
+    ${paperBusy[p.id] ? '<div class="status-line neutral" style="margin-top:12px">' + icon('info') + '<span>The AI is reading your paper. This usually takes 20–60 seconds.</span></div>' : a ? `
+      ${a.summary ? `<p class="small" style="margin:14px 0 10px">${esc(a.summary)}</p>` : ''}
+      <div class="grid cols-2 topic-cols"><div><div class="topic-h bad">${icon('target')}Focus on</div>${topicList(a.focus, 'focus')}</div><div><div class="topic-h good">${icon('check')}Done well</div>${topicList(a.strengths, 'good')}</div></div>` : '<p class="small muted" style="margin:12px 0 0">Not analysed yet.</p>'}
+  </div>`;
+}
+function papersSubjectHTML(s) {
+  if (!auth.session) return `<div class="card empty-state"><h2>Sign in to store papers</h2><p class="muted small">Scanned papers are saved to your account, so you need to be signed in.</p></div>`;
+  const list = papersOf(s.id);
+  return `${insightCard(s)}
+  <div class="row between" style="margin:4px 0"><h2 style="font-size:1.1rem">Papers <span class="muted" style="font-weight:500">(${list.length})</span></h2><button class="btn primary" data-action="paper-add" data-sid="${s.id}">${icon('upload')}Scan or upload a paper</button></div>
+  ${list.length ? list.map(paperCardHTML).join('') : `<div class="card empty-state"><h2>No papers yet</h2><p class="muted small" style="margin:4px 0 14px">Take photos of a marked test or exam, or upload a PDF. The AI reads the marking and your teacher's comments, then lists the topics to focus on and the ones you did well.</p><button class="btn primary" data-action="paper-add" data-sid="${s.id}">${icon('upload')}Scan or upload a paper</button></div>`}`;
+}
+function viewPapers(all) {
+  const signedIn = !!auth.session;
+  return `<div class="page-head"><div><div class="eyebrow">Scans, feedback and AI analysis</div><h1>Papers</h1></div>
+    <div class="actions">${signedIn ? `<button class="btn primary" data-action="paper-add">${icon('upload')}Scan or upload a paper</button>` : ''}</div></div>
+  ${!signedIn ? `<div class="card empty-state"><h2>Sign in to store papers</h2><p class="muted small">Scanned papers are saved to your account, so you need to be signed in.</p></div>` : `
+  <div class="grid auto">${state.subjects.map(s => { const n = papersOf(s.id).length, ins = state.insights[s.id];
+    return `<div class="card clickable subject-card" data-action="open-subject" data-id="${s.id}" data-tab="papers" role="button" tabindex="0">
+      <div class="head"><div class="title"><span class="dot" style="background:${color(s)}"></span><h3>${esc(s.name)}</h3></div><span class="xs muted">${n} paper${n === 1 ? '' : 's'}</span></div>
+      ${ins ? `<div class="topic-h bad" style="margin-top:6px">${icon('target')}Focus on</div><div class="small">${ins.focus.slice(0, 3).map(x => esc(x.topic)).join(' · ') || '—'}</div>
+        <div class="topic-h good" style="margin-top:8px">${icon('check')}Done well</div><div class="small">${ins.strengths.slice(0, 3).map(x => esc(x.topic)).join(' · ') || '—'}</div>`
+        : `<p class="small muted" style="margin-top:8px">${n ? 'No AI analysis yet.' : 'No papers yet.'}</p>`}
+    </div>`; }).join('')}</div>`}`;
+}
+function paperModal(sid) {
+  ui.paperFiles = [];
+  const s = subjectById(sid) || state.subjects[0];
+  return `${modalHead('Scan or upload a paper', 'Photos of each page, or a PDF. Stored privately in your account.')}
+  <form class="form" data-form="paper-upload" novalidate>
+    <div class="two"><div class="field"><label for="pu-subject">Subject</label><select id="pu-subject" name="subjectId">${subjectOptions(s && s.id)}</select></div>
+      <div class="field"><label for="pu-date">Date of the test</label><input id="pu-date" name="date" type="date" value="${todayISO()}"></div></div>
+    <div class="field"><label>Type</label>${termChoices('kind', PAPER_KINDS.map(k => k[1]), 'Internal test')}</div>
+    <div class="field"><label for="pu-title">Name <span class="faint">(optional)</span></label><input id="pu-title" name="title" class="input" maxlength="80" placeholder="e.g. Paper 2 Practical, Unit 4 test"></div>
+    <div class="field"><label>Pages</label>
+      <div class="row"><label class="btn"><input type="file" accept="image/*" capture="environment" multiple hidden data-change="paper-files">${icon('upload')}Take photos</label>
+        <label class="btn"><input type="file" accept="image/*,application/pdf" multiple hidden data-change="paper-files">Choose files or PDF</label></div>
+      <div id="pu-files" class="small muted" style="margin-top:8px">No pages added yet.</div></div>
+    <label class="remember"><input type="checkbox" name="analyse" checked><span>Analyse with AI after uploading</span><span class="xs muted">Lists the topics to focus on and the ones done well</span></label>
+    <div class="form-error" id="form-error"></div>
+    <div class="modal-foot"><button class="btn" type="button" data-action="modal-close">Cancel</button><button class="btn primary" type="submit">${icon('upload')}Upload</button></div></form>`;
+}
+function paperFilesHTML() {
+  const f = ui.paperFiles || [];
+  if (!f.length) return 'No pages added yet.';
+  return `<div class="paper-pending">${f.map((x, i) => `<span class="chip">${esc(x.type === 'application/pdf' ? 'PDF' : 'Page ' + (i + 1))} · ${(x.size / 1048576).toFixed(1)} MB <button type="button" class="chip-x" data-action="paper-unpick" data-i="${i}" aria-label="Remove">×</button></span>`).join('')}</div>`;
+}
+// Phone photos are large: shrink to at most 2000 px on the long side as JPEG before uploading.
+async function shrinkImage(file) {
+  if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) && !/\.(heic|heif)$/i.test(file.name)) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
+    return blob && blob.size < file.size ? new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
+  } catch (e) { return file; }
+}
+function aiError(code) {
+  return ({ 'no-key': 'The AI is not switched on yet: the Claude API key still needs adding in Supabase.', 'bad-key': 'The Claude API key was rejected. Check it in Supabase.', busy: 'The AI is busy right now. Try again in a minute.', 'too-large': 'These pages are too large for the AI. Try fewer pages.', unsupported: 'The AI can read photos (JPEG, PNG) and PDFs only.', file: 'A page could not be found in storage. Try uploading it again.' })[code] || 'The AI could not read this paper. Try again, or try clearer photos.';
+}
+async function callAI(body) {
+  const { data, error } = await auth.sb.functions.invoke('analyse-paper', { body });
+  if (error) { let code = ''; try { code = (await error.context.json()).error; } catch (e) { /* no body */ } throw new Error(code || 'ai-failed'); }
+  return data;
+}
+async function analysePaper(id) {
+  const p = state.papers.find(x => x.id === id); if (!p || paperBusy[id]) return;
+  const s = subjectById(p.subjectId);
+  paperBusy[id] = true; render();
+  try {
+    const a = await callAI({ mode: 'paper', paths: p.files.map(f => f.path), subject: s ? s.name : '', title: p.title, kind: paperKindLabel(p.kind), date: p.date });
+    const q = state.papers.find(x => x.id === id);
+    if (q) { q.analysis = { ...a, at: Date.now() }; commit(); toast('Paper analysed'); await refreshInsights(p.subjectId); }
+  } catch (e) { toast(aiError(e.message)); }
+  delete paperBusy[id]; render();
+}
+async function refreshInsights(sid) {
+  const s = subjectById(sid); if (!s) return;
+  const done = papersOf(sid).filter(p => p.analysis);
+  if (!done.length) { delete state.insights[sid]; commit(); return; }
+  if (done.length === 1) { const a = done[0].analysis; state.insights[sid] = { summary: a.summary, focus: a.focus, strengths: a.strengths, at: Date.now(), n: 1 }; commit(); return; }
+  insightBusy[sid] = true; render();
+  try {
+    const r = await callAI({ mode: 'summary', subject: s.name, analyses: done.map(p => ({ title: p.title, date: p.date, marks: p.analysis.marks, summary: p.analysis.summary, focus: p.analysis.focus, strengths: p.analysis.strengths })) });
+    state.insights[sid] = { summary: r.summary, focus: r.focus, strengths: r.strengths, at: Date.now(), n: done.length }; commit();
+  } catch (e) { toast(aiError(e.message)); }
+  delete insightBusy[sid]; render();
+}
+async function hydrateThumbs() {
+  if (!auth.sb || !auth.session) return;
+  const imgs = [...document.querySelectorAll('img[data-thumb]')].filter(i => !i.getAttribute('src'));
+  const need = [...new Set(imgs.map(i => i.dataset.thumb))].filter(p => !thumbs[p] || Date.now() - thumbs[p].at > 50 * 60e3);
+  if (need.length) {
+    const { data } = await auth.sb.storage.from('papers').createSignedUrls(need, 3600);
+    for (const d of data || []) if (d.signedUrl) thumbs[d.path] = { url: d.signedUrl, at: Date.now() };
+  }
+  for (const i of imgs) if (thumbs[i.dataset.thumb]) i.src = thumbs[i.dataset.thumb].url;
+}
+
 /* ---------- Settings ---------- */
 function viewSettings(all) {
   const th = state.settings.theme, om = state.settings.overallMethod;
@@ -2007,7 +2160,7 @@ function render(opts = {}) {
   if (typeof authGate === 'function') { const gate = authGate(); if (gate) { app.innerHTML = gate; return; } }
   if (!state.subjects.length) { app.innerHTML = viewSetup(); return; }
   const all = computeAll(); const ov = overallInfo(all);
-  const views = { dashboard: viewDashboard, subjects: viewDashboard, subject: viewSubject, assessments: viewAssessments, upcoming: viewUpcoming, calendar: viewCalendar, calc: viewCalc, predictions: viewDashboard, rankings: viewRankings, terminal: viewDashboard, settings: viewSettings };
+  const views = { dashboard: viewDashboard, subjects: viewDashboard, subject: viewSubject, assessments: viewAssessments, upcoming: viewUpcoming, calendar: viewCalendar, calc: viewCalc, predictions: viewDashboard, rankings: viewRankings, papers: viewPapers, terminal: viewDashboard, settings: viewSettings };
   const content = (views[ui.view] || viewDashboard)(all);
   const activeNav = ['subject', 'subjects', 'terminal'].includes(ui.view) ? 'dashboard' : ui.view;
   app.innerHTML = `<div class="frame">
@@ -2022,6 +2175,7 @@ function render(opts = {}) {
     <nav class="bottomnav">${MOBILE_NAV.map(v => { const n = NAV.find(x => x[0] === v); const label = v === 'more' ? 'More' : v === 'calc' ? 'A* Calc' : n[1]; const ic = v === 'more' ? 'more' : n[2]; const act = v === 'more' ? 'more' : 'nav'; const isActive = v === activeNav || (v === 'more' && !MOBILE_NAV.includes(activeNav)); return `<button class="${isActive ? 'active' : ''}" data-action="${act}" data-view="${v}">${icon(ic)}${label}</button>`; }).join('')}</nav>
   </div>`;
   window.scrollTo(0, opts.top ? 0 : y);
+  if (document.querySelector('img[data-thumb]:not([src])')) hydrateThumbs().catch(() => {});
 }
 function commit(opts) { save(); render(opts); }
 function go(view, opts = {}) { Object.assign(ui, opts); ui.view = view; ui.modal = null; renderModal(); render({ top: true }); }
@@ -2047,7 +2201,23 @@ const actions = {
   'toggle-theme'() { state.settings.theme = isDarkNow() ? 'light' : 'dark'; commit(); },
   'set-theme'(el) { state.settings.theme = el.dataset.value; commit(); },
   'set-overall'(el) { state.settings.overallMethod = el.dataset.value; commit(); },
-  'open-subject'(el) { go('subject', { subjectId: el.dataset.id, subjectTab: el.dataset.tab === 'terminal' ? 'terminal' : 'internal' }); },
+  'open-subject'(el) { go('subject', { subjectId: el.dataset.id, subjectTab: ['terminal', 'papers'].includes(el.dataset.tab) ? el.dataset.tab : 'internal' }); },
+  'paper-add'(el) { if (!auth.session) return toast('Sign in to store papers'); openModal(paperModal(el.dataset.sid || ui.subjectId), { wide: true }); },
+  'paper-unpick'(el) { ui.paperFiles.splice(+el.dataset.i, 1); const b = $('#pu-files'); if (b) b.innerHTML = paperFilesHTML(); },
+  'paper-analyse'(el) { analysePaper(el.dataset.id); },
+  'insights-refresh'(el) { refreshInsights(el.dataset.sid); },
+  async 'paper-open'(el) {
+    const w = window.open('', '_blank');
+    const { data } = await auth.sb.storage.from('papers').createSignedUrl(el.dataset.path, 3600);
+    if (data && data.signedUrl) { if (w) w.location = data.signedUrl; else location.href = data.signedUrl; } else { if (w) w.close(); toast('Could not open that page.'); }
+  },
+  'paper-delete'(el) {
+    const p = state.papers.find(x => x.id === el.dataset.id); if (!p) return;
+    confirmModal(`Delete ${p.title}?`, 'The scanned pages and their AI analysis will be deleted.', 'Delete', async () => {
+      try { await auth.sb.storage.from('papers').remove(p.files.map(f => f.path)); } catch (e) { /* files may already be gone */ }
+      state.papers = state.papers.filter(x => x !== p); commit(); toast('Paper deleted'); refreshInsights(p.subjectId);
+    });
+  },
   'rank-by'(el) { ui.rankBy = el.dataset.by; render(); },
   'gcal-refresh'() { loadGcal(true); },
   'gcal-remove'() { state.settings.gcalUrl = ''; gcal.events = []; gcal.status = 'idle'; commit(); toast('Google Calendar disconnected'); },
@@ -2144,6 +2314,7 @@ function syncSetupTarget(rowOrEl, form) {
 }
 
 const changes = {
+  'paper-files'(el) { ui.paperFiles = (ui.paperFiles || []).concat([...el.files]).slice(0, 20); el.value = ''; const b = $('#pu-files'); if (b) b.innerHTML = paperFilesHTML(); },
   'term-other'(el) { const f = el.closest('form');
     if (el.name === 'paper' && f.weight) { let w = null; try { w = JSON.parse(f.dataset.weights || '{}')[el.value] ?? null; } catch (e) { /* none */ } f.weight.value = w ?? ''; f.querySelectorAll('[data-action="term-weight"]').forEach(b => b.classList.toggle('active', +b.dataset.v === w)); }
     const box = f.querySelector(el.name === 'paper' ? '[name="paperOther"]' : '[name="partOther"]'); if (box) { box.hidden = el.value !== 'Other'; if (!box.hidden) box.focus(); } },
@@ -2293,6 +2464,33 @@ const forms = {
     const names = grades.map(g => g.name); if (new Set(names).size !== names.length) return setError('Grade names must be unique.');
     s.grades = grades; s.target = grades.some(g => g.name === f.target.value) ? f.target.value : grades[0].name;
     commit(); toast('Grade boundaries saved');
+  },
+  async 'paper-upload'(f) {
+    const s = subjectById(f.subjectId.value); if (!s) return setError('Choose a subject.');
+    const files = ui.paperFiles || []; if (!files.length) return setError('Add at least one page: take photos or choose a file.');
+    const kind = (PAPER_KINDS.find(k => k[1] === f.kind.value) || PAPER_KINDS[0])[0];
+    const btn = f.querySelector('button[type="submit"]'); btn.disabled = true;
+    const id = uid(), uidp = auth.session.user.id, out = [];
+    try {
+      for (let i = 0; i < files.length; i++) {
+        btn.textContent = `Uploading ${i + 1} of ${files.length}…`;
+        const file = await shrinkImage(files[i]);
+        const ext = file.type === 'application/pdf' ? 'pdf' : file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+        const path = `${uidp}/${id}/${String(i + 1).padStart(2, '0')}.${ext}`;
+        const { error } = await auth.sb.storage.from('papers').upload(path, file, { contentType: file.type || 'image/jpeg', upsert: false });
+        if (error) throw error;
+        out.push({ path, name: files[i].name, type: file.type || 'image/jpeg', size: file.size });
+      }
+    } catch (e) {
+      btn.disabled = false; btn.textContent = 'Upload';
+      if (out.length) auth.sb.storage.from('papers').remove(out.map(x => x.path)).catch(() => {});
+      return setError(/size|large/i.test(e.message || '') ? 'One of the files is too large (15 MB each at most).' : 'Upload failed. Check your connection and try again.');
+    }
+    const title = f.title.value.trim() || `${paperKindLabel(kind)} · ${fmtDate(f.date.value || todayISO())}`;
+    state.papers.push({ id, subjectId: s.id, title, kind, date: f.date.value || todayISO(), files: out, analysis: null });
+    ui.paperFiles = []; ui.view = 'subject'; ui.subjectId = s.id; ui.subjectTab = 'papers';
+    closeModal(); commit(); toast(`${title} saved`);
+    if (f.analyse.checked) analysePaper(id);
   },
   gcal(f) {
     const v = f.url.value.trim().replace(/^webcal:\/\//i, 'https://');
