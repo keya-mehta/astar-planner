@@ -1726,7 +1726,7 @@ async function shrinkImage(file) {
   } catch (e) { return file; }
 }
 function aiError(code) {
-  return ({ 'no-key': 'The AI is not switched on yet: the Claude API key still needs adding in Supabase.', 'bad-key': 'The Claude API key was rejected. Check it in Supabase.', busy: 'The AI is busy right now. Try again in a minute.', 'too-large': 'These pages are too large for the AI. Try fewer pages.', unsupported: 'The AI can read photos (JPEG, PNG) and PDFs only.', file: 'A page could not be found in storage. Try uploading it again.' })[code] || 'The AI could not read this paper. Try again, or try clearer photos.';
+  return ({ 'no-key': 'The AI is not switched on yet: the Gemini API key still needs adding in Supabase.', 'bad-key': 'The AI key was rejected. Check GEMINI_API_KEY in Supabase.', busy: 'The free AI limit is reached for now. Try again in a minute, or tomorrow if it keeps happening.', 'too-large': 'These pages are too large for the AI. Try fewer pages.', unsupported: 'The AI can read photos (JPEG, PNG) and PDFs only.', file: 'A page could not be found in storage. Try uploading it again.' })[code] || 'The AI could not read this paper. Try again, or try clearer photos.';
 }
 async function callAI(body) {
   const { data, error } = await auth.sb.functions.invoke('analyse-paper', { body });

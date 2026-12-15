@@ -1,13 +1,15 @@
 // A* Planner: AI feedback on scanned test and exam papers.
 // mode "paper":   reads the user's own uploaded files (images/PDF) from the private "papers" bucket
-//                 and asks Claude for topics to focus on and topics done well.
+//                 and asks the AI for topics to focus on and topics done well.
 // mode "summary": combines the per-paper analyses of one subject into one list (text only).
 // Files are downloaded with the caller's own sign-in, so storage rules stop anyone reading another person's papers.
-// Needs the ANTHROPIC_API_KEY secret. Deployed with verify_jwt = true.
+// Uses Google Gemini when the GEMINI_API_KEY secret is set (free tier), otherwise Claude with ANTHROPIC_API_KEY.
+// Deployed with verify_jwt = true.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { encodeBase64 } from "jsr:@std/encoding@1/base64";
 
 const MODEL = "claude-sonnet-5-5";
+const GEMINI_MODELS = ["gemini-3.5-flash", "gemini-2.5-flash"]; // first one that exists is used
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const SB_ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 const cors = {
@@ -62,11 +64,34 @@ async function askClaude(key: string, system: string, content: unknown[]) {
   return parseJSON(text);
 }
 
+// Gemini takes the same content, converted to its own format.
+async function askGemini(key: string, system: string, content: any[]) {
+  const parts = content.map((c) => c.type === "text" ? { text: c.text } : { inline_data: { mime_type: c.source.media_type, data: c.source.data } });
+  let lastErr = "ai-failed";
+  for (const model of GEMINI_MODELS) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "x-goog-api-key": key, "content-type": "application/json" },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts }], generationConfig: { responseMimeType: "application/json", maxOutputTokens: 8192 } }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 404) { lastErr = "ai-failed"; continue; }
+    if (!r.ok) {
+      const msg = JSON.stringify(data?.error || "");
+      throw new Error(/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(msg) ? "bad-key" : r.status === 429 || r.status === 503 ? "busy" : "ai-failed");
+    }
+    const text = (data?.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || "").join("");
+    return parseJSON(text);
+  }
+  throw new Error(lastErr);
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method" }, 405);
-  const key = Deno.env.get("ANTHROPIC_API_KEY");
-  if (!key) return json({ error: "no-key" }, 503);
+  const gkey = Deno.env.get("GEMINI_API_KEY"), akey = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!gkey && !akey) return json({ error: "no-key" }, 503);
+  const ask = (system: string, content: any[]) => gkey ? askGemini(gkey, system, content) : askClaude(akey!, system, content);
   const auth = req.headers.get("Authorization") || "";
   const ur = await fetch(`${SB_URL}/auth/v1/user`, { headers: { Authorization: auth, apikey: SB_ANON } });
   const user = ur.ok ? await ur.json() : null;
@@ -80,7 +105,7 @@ Deno.serve(async (req: Request) => {
       if (!items.length) return json({ error: "nothing" }, 400);
       const text = `Subject: ${clip(body.subject, 80)}\n\n` + items.map((a: any, i: number) =>
         `Paper ${i + 1}: ${clip(a.title, 120)} (${clip(a.date, 20)}${a.marks ? ", " + clip(a.marks, 40) : ""})\nSummary: ${clip(a.summary, 800)}\nFocus: ${(a.focus || []).map((x: any) => `${clip(x.topic, 120)} - ${clip(x.detail, 300)}`).join("; ")}\nDone well: ${(a.strengths || []).map((x: any) => `${clip(x.topic, 120)} - ${clip(x.detail, 300)}`).join("; ")}`).join("\n\n");
-      return json(await askClaude(key, SUMMARY_PROMPT, [{ type: "text", text }]));
+      return json(await ask(SUMMARY_PROMPT, [{ type: "text", text }]));
     }
 
     const paths: string[] = (Array.isArray(body?.paths) ? body.paths : []).map(String).slice(0, 20);
@@ -92,14 +117,14 @@ Deno.serve(async (req: Request) => {
       const fr = await fetch(`${SB_URL}/storage/v1/object/authenticated/papers/${p.split("/").map(encodeURIComponent).join("/")}`, { headers: { Authorization: auth, apikey: SB_ANON } });
       if (!fr.ok) return json({ error: "file" }, 404);
       const bytes = new Uint8Array(await fr.arrayBuffer());
-      total += bytes.length; if (total > 30_000_000) return json({ error: "too-large" }, 413);
+      total += bytes.length; if (total > 14_000_000) return json({ error: "too-large" }, 413);
       const type = (fr.headers.get("content-type") || "").split(";")[0] || (p.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
       if (type === "application/pdf") content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: encodeBase64(bytes) } });
       else if (["image/jpeg", "image/png", "image/webp", "image/gif"].includes(type)) content.push({ type: "image", source: { type: "base64", media_type: type, data: encodeBase64(bytes) } });
     }
     if (!content.length) return json({ error: "unsupported" }, 415);
     content.push({ type: "text", text: `Subject: ${clip(body.subject, 80)}\nPaper: ${clip(body.title, 120)}${body.kind ? ` (${clip(body.kind, 20)})` : ""}${body.date ? `, ${clip(body.date, 20)}` : ""}` });
-    return json(await askClaude(key, PAPER_PROMPT, content));
+    return json(await ask(PAPER_PROMPT, content));
   } catch (e) {
     const m = e instanceof Error ? e.message : "ai-failed";
     return json({ error: ["bad-key", "busy", "no-json"].includes(m) ? m : "ai-failed" }, 502);
