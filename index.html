@@ -420,6 +420,15 @@ details.details > .details-body { padding: 0 22px 22px; }
 .topic-list li { padding: 9px 11px; border-radius: 10px; background: var(--surface-2); border-left: 3px solid var(--border); }
 .topic-list.focus li { border-left-color: var(--bad); } .topic-list.good li { border-left-color: var(--good); }
 .insight-card { border: 1px solid var(--primary-soft); }
+.rp-grades { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.rp-grade { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: var(--surface-2); }
+.rp-grade .xs { margin-right: 2px; }
+.rp-skills { display: flex; flex-wrap: wrap; gap: 6px; }
+.rp-skills .chip { font-weight: 600; }
+.rp-list { margin: 0; padding-left: 18px; display: grid; gap: 5px; font-size: .9rem; }
+.rp-list.good li::marker { color: var(--good); } .rp-list.focus li::marker { color: var(--bad); }
+.rp-grid { align-items: start; }
+@media (max-width: 900px) { .rp-grid { grid-template-columns: 1fr !important; } }
 .paper-mini { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
 .paper-mini-btn { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 6px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: inherit; cursor: zoom-in; font: inherit; }
 .paper-mini-btn:hover { background: var(--surface-2); }
@@ -506,7 +515,7 @@ body.viewer-open { overflow: hidden; }
    10 minutes after an update; version.json is never cached, so a mismatch reloads the new page.
    When publishing a change, update APP_VERSION here and "v" in version.json to the same new value. */
 (function () {
-  var APP_VERSION = '2026-12-16.1';
+  var APP_VERSION = '2026-12-16.2';
   try {
     fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
       if (!j || !j.v || j.v === APP_VERSION) return;
@@ -752,7 +761,7 @@ const makeDefaultSubjects = () => DEFAULT_SUBJECTS.map(([name, code], i) => ({ i
 /* ---------- State ---------- */
 const KEY = 'astar-planner.v2';
 let storageOK = true;
-const defaultState = () => ({ version: 2, updatedAt: 0, settings: { theme: 'system', overallMethod: 'simple', predAssumption: 'current' }, subjects: makeDefaultSubjects(), assessments: [], upcoming: [], terminal: [], papers: [] });
+const defaultState = () => ({ version: 2, updatedAt: 0, settings: { theme: 'system', overallMethod: 'simple', predAssumption: 'current' }, subjects: makeDefaultSubjects(), assessments: [], upcoming: [], terminal: [], papers: [], reports: [] });
 
 function normalize(raw) {
   const s = defaultState();
@@ -787,6 +796,19 @@ function normalize(raw) {
     id: p.id || uid(), subjectId: p.subjectId, title: String(p.title || 'Paper'), kind: ['internal', 'terminal', 'other'].includes(p.kind) ? p.kind : 'other', date: p.date || '',
     files: arr(p.files).filter(f => f && f.path).map(f => ({ path: String(f.path), name: String(f.name || ''), type: String(f.type || ''), size: Number(f.size) || 0 })),
     review: arr(p.review).filter(r => r && r.topic).map(r => ({ id: r.id || uid(), q: String(r.q || ''), topic: String(r.topic), outcome: ['full', 'some', 'none'].includes(r.outcome) ? r.outcome : 'full', lost: nn(r.lost), note: r.note ? String(r.note) : '' })),
+  }));
+  const strs = a => arr(a).filter(x => typeof x === 'string' && x.trim()).map(String);
+  const num0 = v => { const x = Engine.num(v); return x == null ? null : x; };
+  s.reports = arr(raw.reports).filter(r => r && r.id).map(r => ({
+    id: String(r.id), title: String(r.title || 'Report'), school: String(r.school || ''), term: String(r.term || ''), date: String(r.date || ''),
+    file: r.file && r.file.path ? { path: String(r.file.path), name: String(r.file.name || ''), type: String(r.file.type || ''), size: Number(r.file.size) || 0 } : null,
+    summary: String(r.summary || ''), attendance: String(r.attendance || ''), highlights: strs(r.highlights),
+    focus: arr(r.focus).filter(f => f && f.topic).map(f => ({ topic: String(f.topic), detail: String(f.detail || ''), subjects: String(f.subjects || '') })),
+    strengths: arr(r.strengths).filter(f => f && f.topic).map(f => ({ topic: String(f.topic), detail: String(f.detail || '') })),
+    subjects: arr(r.subjects).filter(x => x && x.name).map(x => ({ name: String(x.name), subjectId: x.subjectId && ids.has(x.subjectId) ? x.subjectId : null, teacher: String(x.teacher || ''),
+      perfGrade: x.perfGrade ? String(x.perfGrade) : '', perfPct: num0(x.perfPct), examGrade: x.examGrade ? String(x.examGrade) : '', examPct: num0(x.examPct),
+      skills: arr(x.skills).filter(k => k && k.name).map(k => ({ name: String(k.name), rating: String(k.rating || '') })), summary: String(x.summary || ''),
+      strengths: strs(x.strengths), improve: strs(x.improve), advice: strs(x.advice) })),
   }));
   return s;
 }
@@ -919,6 +941,7 @@ const ICONS = {
   device: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8"/>',
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
   flag: '<path d="M4 22V4h12l-2 4 2 4H4"/>',
+  report: '<path d="M6 2h9l5 5v15H6z"/><path d="M15 2v5h5M9 13h6M9 17h6M9 9h2"/>',
   rankings: '<path d="M8 21V11H3v10h5zM15 21V4h-6v17h6zM21 21v-7h-5v7h5z"/>',
   terminal: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 17l2.2-6h.6L13 17M8.8 15h3.4M16 13v4M14 15h4"/>',
 };
@@ -927,7 +950,7 @@ const icon = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="non
 const NAV = [
   ['dashboard', 'Dashboard', 'dashboard'], ['assessments', 'Assessments', 'assessments'],
   ['upcoming', 'Upcoming Tests', 'upcoming'], ['calendar', 'Calendar', 'calendar'], ['calc', 'A* Calculator', 'calc'],
-  ['papers', 'Papers', 'upload'], ['rankings', 'Rankings', 'rankings'], ['settings', 'Settings', 'settings'],
+  ['papers', 'Papers', 'upload'], ['reports', 'Reports', 'report'], ['rankings', 'Rankings', 'rankings'], ['settings', 'Settings', 'settings'],
 ];
 const MOBILE_NAV = ['dashboard', 'assessments', 'calc', 'calendar', 'more'];
 
@@ -1078,8 +1101,8 @@ function viewSubject(all) {
   <div><button class="btn ghost sm" data-action="nav" data-view="dashboard">${icon('left')}All subjects</button></div>
   <div class="page-head"><div class="row" style="gap:12px"><span class="dot" style="background:${color(s)};width:14px;height:14px"></span><div>${s.code && s.code.toLowerCase() !== s.name.toLowerCase() ? `<div class="eyebrow">${esc(s.code)}</div>` : ''}<h1>${esc(s.name)}</h1></div></div>
     <div class="actions"><button class="btn" data-action="edit-subject" data-id="${s.id}">${icon('edit')}Rename</button><button class="btn danger" data-action="delete-subject" data-id="${s.id}">${icon('trash')}Delete</button></div></div>
-  <div class="subject-tabs seg" role="tablist">${[['internal', 'Internal grades', 'assessments'], ['terminal', 'Terminal exams', 'terminal'], ['papers', 'Papers & feedback', 'upload']].map(([k, l, ic]) => `<button role="tab" aria-selected="${ui.subjectTab === k}" class="${ui.subjectTab === k ? 'active' : ''}" data-action="subject-tab" data-tab="${k}">${icon(ic)}${l}</button>`).join('')}</div>
-  ${ui.subjectTab === 'terminal' ? termSubjectHTML(s) : ui.subjectTab === 'papers' ? papersSubjectHTML(s) : `
+  <div class="subject-tabs seg" role="tablist">${[['internal', 'Internal grades', 'assessments'], ['terminal', 'Terminal exams', 'terminal'], ['papers', 'Papers & feedback', 'upload'], ['report', 'Report', 'report']].map(([k, l, ic]) => `<button role="tab" aria-selected="${ui.subjectTab === k}" class="${ui.subjectTab === k ? 'active' : ''}" data-action="subject-tab" data-tab="${k}">${icon(ic)}${l}</button>`).join('')}</div>
+  ${ui.subjectTab === 'terminal' ? termSubjectHTML(s) : ui.subjectTab === 'papers' ? papersSubjectHTML(s) : ui.subjectTab === 'report' ? reportSubjectHTML(s) : `
   <div class="card overview">
     <div class="ov-grid">
       <div><div class="label">Current</div><div class="row" style="gap:10px"><span class="big">${fmtPct(m.current)}</span>${m.current != null ? gradeChip(m.grade, target.name, 'grade grade-xl') : ''}</div><div class="xs muted">${m.current == null ? 'No results yet' : m.mode === 'weighted' ? `Weighted · ${fmtNum(m.Wc)}% of the course done` : `Marks-based · ${fmtNum(m.marksObtained)} / ${fmtNum(m.marksMax)} marks`}</div></div>
@@ -1829,9 +1852,92 @@ async function hydrateThumbs() {
   for (const i of imgs) if (thumbs[i.dataset.thumb]) i.src = thumbs[i.dataset.thumb].url;
 }
 
+/* ---------- Reports: school report cards, stored with a subject-by-subject analysis ---------- */
+// state.reports = [{ id, title, school, term, date, file: { path, name, type, size } | null, summary, attendance,
+//   focus: [{ topic, detail, subjects }], strengths: [{ topic, detail }], highlights: [string],
+//   subjects: [{ name, subjectId, teacher, perfGrade, perfPct, examGrade, examPct, skills: [{ name, rating }], summary, strengths, improve, advice, other }] }]
+const reportsSorted = () => [...state.reports].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+const currentReport = () => state.reports.find(r => r.id === ui.reportId) || reportsSorted()[0];
+const RATING_KIND = { excellent: 'good', 'very good': 'primary', good: 'primary', satisfactory: 'warn', 'needs improvement': 'bad' };
+function gradePill(g, pct, label) {
+  return `<div class="rp-grade"><div class="xs muted">${label}</div>${g ? `<span class="chip grade grade-md">${esc(g)}</span>` : '<span class="muted">—</span>'}${pct != null ? `<span class="tnum strong">${fmtPct(pct, 0)}</span>` : ''}</div>`;
+}
+function bulletList(items, kind) {
+  return items && items.length ? `<ul class="rp-list ${kind}">${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="small muted">—</p>';
+}
+function reportSubjectCard(r, x, inSubject) {
+  const s = x.subjectId ? subjectById(x.subjectId) : null;
+  const gap = x.perfPct != null && x.examPct != null ? x.examPct - x.perfPct : null;
+  return `<div class="card rp-subject">
+    <div class="section-head"><div><h3 style="margin:0">${s ? `<span class="dot" style="background:${color(s)};margin-right:6px"></span>` : ''}${esc(inSubject ? r.title : x.name)}</h3>${x.teacher ? `<div class="xs muted" style="margin-top:3px">${esc(inSubject ? x.name + ' · ' : '')}Teacher: ${esc(x.teacher)}</div>` : ''}</div>
+      ${s && !inSubject ? `<button class="btn sm" data-action="open-subject" data-id="${s.id}" data-tab="report">Open subject</button>` : ''}</div>
+    <div class="rp-grades">${gradePill(x.perfGrade, x.perfPct, 'Coursework')}${x.examGrade || x.examPct != null ? gradePill(x.examGrade, x.examPct, 'Exam') : ''}
+      ${gap != null ? `<div class="rp-grade"><div class="xs muted">Exam vs coursework</div><span class="strong tnum" style="color:var(--${gap > 0 ? 'good' : gap < 0 ? 'bad' : 'muted'})">${gap > 0 ? '+' : ''}${fmtNum(gap)} pts</span></div>` : ''}</div>
+    ${x.summary ? `<p class="small" style="margin:12px 0">${esc(x.summary)}</p>` : ''}
+    ${x.skills.length ? `<div class="rp-skills">${x.skills.map(k => `<span class="chip ${RATING_KIND[k.rating.toLowerCase()] || ''}" title="${esc(k.rating)}">${esc(k.name)}: ${esc(k.rating)}</span>`).join('')}</div>` : ''}
+    <div class="grid cols-2 topic-cols" style="margin-top:12px"><div><div class="topic-h good">${icon('check')}Strengths</div>${bulletList(x.strengths, 'good')}</div><div><div class="topic-h bad">${icon('target')}To work on</div>${bulletList(x.improve, 'focus')}</div></div>
+    ${x.advice.length ? `<div class="topic-h" style="margin-top:12px">${icon('info')}Teacher's advice</div>${bulletList(x.advice, '')}` : ''}
+  </div>`;
+}
+function reportTable(r) {
+  const rows = r.subjects.filter(x => x.perfGrade || x.examGrade);
+  return `<div class="card"><div class="section-head"><h2>Grades on the report</h2><span class="xs muted">Coursework = internal assessments · Exam = end-of-term exam</span></div>
+    <div class="table-wrap"><table class="t"><thead><tr><th>Subject</th><th class="r">Coursework</th><th class="r">Exam</th><th class="r">Change</th><th class="r">In your tracker</th></tr></thead><tbody>
+    ${rows.map(x => { const s = x.subjectId ? subjectById(x.subjectId) : null, c = s ? computeAll().find(y => y.subject.id === s.id) : null, sd = c ? standing(c) : null;
+      const gap = x.perfPct != null && x.examPct != null ? x.examPct - x.perfPct : null;
+      return `<tr ${s ? `class="link" data-action="open-subject" data-id="${s.id}" data-tab="report"` : ''}><td><span class="row" style="gap:6px;flex-wrap:nowrap">${s ? `<span class="dot" style="background:${color(s)}"></span>` : ''}${esc(x.name)}</span></td>
+        <td class="r"><span class="row" style="gap:6px;justify-content:flex-end;flex-wrap:nowrap">${x.perfPct != null ? `<span class="tnum">${fmtPct(x.perfPct, 0)}</span>` : ''}${x.perfGrade ? `<span class="chip grade">${esc(x.perfGrade)}</span>` : '—'}</span></td>
+        <td class="r"><span class="row" style="gap:6px;justify-content:flex-end;flex-wrap:nowrap">${x.examPct != null ? `<span class="tnum">${fmtPct(x.examPct, 0)}</span>` : ''}${x.examGrade ? `<span class="chip grade">${esc(x.examGrade)}</span>` : '—'}</span></td>
+        <td class="r tnum" style="color:var(--${gap > 0 ? 'good' : gap < 0 ? 'bad' : 'muted'})">${gap == null ? '' : (gap > 0 ? '+' : '') + fmtNum(gap)}</td>
+        <td class="r xs muted">${sd ? `Internal ${fmtPct(sd.ip, 0)}${sd.tp != null ? ` · Terminal ${fmtPct(sd.tp, 0)}` : ''}` : ''}</td></tr>`; }).join('')}
+    </tbody></table></div></div>`;
+}
+function viewReports(all) {
+  const list = reportsSorted(), r = currentReport();
+  const head = `<div class="page-head"><div><div class="eyebrow">Report cards and what they say</div><h1>Reports</h1></div>
+    <div class="actions">${auth.session ? `<button class="btn" data-action="report-add">${icon('upload')}Add a report</button>` : ''}</div></div>`;
+  if (!r) return `${head}<div class="card empty-state"><h2>No reports yet</h2><p class="muted small">Upload your school report card as a PDF to keep it with your grades.</p></div>`;
+  const tracked = r.subjects.filter(x => x.subjectId), other = r.subjects.filter(x => !x.subjectId);
+  return `${head}
+  ${list.length > 1 ? `<div class="seg" style="width:fit-content">${list.map(x => `<button class="${x.id === r.id ? 'active' : ''}" data-action="report-pick" data-id="${x.id}">${esc(x.title)}</button>`).join('')}</div>` : ''}
+  <div class="card"><div class="section-head"><div><h2>${esc(r.title)}</h2><div class="row xs muted" style="gap:8px;margin-top:4px">${r.school ? `<span>${esc(r.school)}</span>` : ''}${r.date ? `<span>${esc(fmtDate(r.date))}</span>` : ''}${r.attendance ? `<span class="chip">Attendance ${esc(r.attendance)}</span>` : ''}</div></div>
+    <div class="row">${r.file ? `<button class="btn" data-action="report-view" data-id="${r.id}">${icon('assessments')}View report</button>` : auth.session ? `<label class="btn primary"><input type="file" accept="application/pdf,image/*" hidden data-change="report-attach" data-id="${r.id}">${icon('upload')}Attach the PDF</label>` : ''}<button class="btn icon ghost danger" data-action="report-delete" data-id="${r.id}" title="Delete report" aria-label="Delete report">${icon('trash')}</button></div></div>
+    ${r.summary ? `<p style="margin:0 0 14px">${esc(r.summary)}</p>` : ''}
+    ${r.focus.length || r.strengths.length ? `<div class="grid cols-2 topic-cols"><div><div class="topic-h bad">${icon('target')}Focus on next term</div><ul class="topic-list focus">${r.focus.map(f => `<li><div class="strong">${esc(f.topic)}</div>${f.detail ? `<div class="small muted">${esc(f.detail)}</div>` : ''}${f.subjects ? `<div class="xs muted" style="margin-top:2px">${esc(f.subjects)}</div>` : ''}</li>`).join('')}</ul></div>
+      <div><div class="topic-h good">${icon('check')}Strengths</div><ul class="topic-list good">${r.strengths.map(f => `<li><div class="strong">${esc(f.topic)}</div>${f.detail ? `<div class="small muted">${esc(f.detail)}</div>` : ''}</li>`).join('')}</ul></div></div>` : '<p class="small muted">No analysis yet.</p>'}
+    ${r.highlights.length ? `<div class="topic-h" style="margin-top:14px">${icon('flag')}Highlights this term</div><div class="rp-skills">${r.highlights.map(h => `<span class="chip">${esc(h)}</span>`).join('')}</div>` : ''}
+  </div>
+  ${r.subjects.length ? reportTable(r) : ''}
+  ${tracked.length ? `<h2 style="font-size:1.1rem;margin:6px 0 0">Subject by subject</h2><div class="grid cols-2 rp-grid">${tracked.map(x => reportSubjectCard(r, x)).join('')}</div>` : ''}
+  ${other.length ? `<h2 style="font-size:1.1rem;margin:6px 0 0">Other subjects and activities</h2><div class="grid cols-2 rp-grid">${other.map(x => reportSubjectCard(r, x)).join('')}</div>` : ''}`;
+}
+function reportSubjectHTML(s) {
+  const items = reportsSorted().map(r => ({ r, x: r.subjects.find(x => x.subjectId === s.id) })).filter(o => o.x);
+  if (!items.length) return `<div class="card empty-state"><h2>Nothing from a report yet</h2><p class="muted small">When a school report is added on the Reports page, what it says about ${esc(s.name)} appears here.</p><button class="btn" data-action="nav" data-view="reports">Go to Reports</button></div>`;
+  return items.map(({ r, x }) => reportSubjectCard(r, x, true)).join('');
+}
+function reportAddModal() {
+  ui.reportFile = null;
+  return `${modalHead('Add a report', 'The PDF is stored privately in your account.')}
+  <form class="form" data-form="report-add" novalidate>
+    <div class="two"><div class="field"><label for="ra-title">Name</label><input id="ra-title" name="title" class="input" maxlength="80" placeholder="e.g. Second Term Report" required></div>
+      <div class="field"><label for="ra-date">Date</label><input id="ra-date" name="date" type="date" value="${todayISO()}"></div></div>
+    <div class="field"><label>Report file</label><label class="btn"><input type="file" accept="application/pdf,image/*" hidden data-change="report-file">${icon('upload')}Choose PDF</label><div id="ra-file" class="small muted" style="margin-top:6px">No file chosen.</div></div>
+    <div class="form-error" id="form-error"></div>
+    <div class="modal-foot"><button class="btn" type="button" data-action="modal-close">Cancel</button><button class="btn primary" type="submit">Add report</button></div></form>`;
+}
+async function uploadReportFile(id, file) {
+  const ext = file.type === 'application/pdf' ? 'pdf' : 'jpg';
+  const f = file.type === 'application/pdf' ? file : await shrinkImage(file);
+  const path = `${auth.session.user.id}/reports/${id}.${ext}`;
+  const { error } = await auth.sb.storage.from('papers').upload(path, f, { contentType: f.type || 'application/pdf', upsert: true });
+  if (error) throw error;
+  return { path, name: file.name, type: f.type || 'application/pdf', size: f.size };
+}
+
 /* ---------- Page viewer: full-screen pages of a paper, inside the planner ---------- */
 const viewer = { pid: null, i: 0, zoom: false };
-const viewerPaper = () => state.papers.find(p => p.id === viewer.pid);
+const viewerPaper = () => { if (String(viewer.pid).startsWith('report:')) { const r = state.reports.find(x => 'report:' + x.id === viewer.pid); return r && r.file ? { id: viewer.pid, title: r.title, files: [r.file] } : null; } return state.papers.find(p => p.id === viewer.pid); };
 async function openViewer(pid, i) {
   viewer.pid = pid; viewer.i = i; viewer.zoom = false; document.body.classList.add('viewer-open'); renderViewer();
   const p = viewerPaper(); if (!p || !auth.sb) return;
@@ -2255,7 +2361,7 @@ function render(opts = {}) {
   if (typeof authGate === 'function') { const gate = authGate(); if (gate) { app.innerHTML = gate; return; } }
   if (!state.subjects.length) { app.innerHTML = viewSetup(); return; }
   const all = computeAll(); const ov = overallInfo(all);
-  const views = { dashboard: viewDashboard, subjects: viewDashboard, subject: viewSubject, assessments: viewAssessments, upcoming: viewUpcoming, calendar: viewCalendar, calc: viewCalc, predictions: viewDashboard, rankings: viewRankings, papers: viewPapers, terminal: viewDashboard, settings: viewSettings };
+  const views = { dashboard: viewDashboard, subjects: viewDashboard, subject: viewSubject, assessments: viewAssessments, upcoming: viewUpcoming, calendar: viewCalendar, calc: viewCalc, predictions: viewDashboard, rankings: viewRankings, papers: viewPapers, reports: viewReports, terminal: viewDashboard, settings: viewSettings };
   const content = (views[ui.view] || viewDashboard)(all);
   const activeNav = ['subject', 'subjects', 'terminal'].includes(ui.view) ? 'dashboard' : ui.view;
   app.innerHTML = `<div class="frame">
@@ -2296,12 +2402,19 @@ const actions = {
   'toggle-theme'() { state.settings.theme = isDarkNow() ? 'light' : 'dark'; commit(); },
   'set-theme'(el) { state.settings.theme = el.dataset.value; commit(); },
   'set-overall'(el) { state.settings.overallMethod = el.dataset.value; commit(); },
-  'open-subject'(el) { go('subject', { subjectId: el.dataset.id, subjectTab: ['terminal', 'papers'].includes(el.dataset.tab) ? el.dataset.tab : 'internal' }); },
+  'open-subject'(el) { go('subject', { subjectId: el.dataset.id, subjectTab: ['terminal', 'papers', 'report'].includes(el.dataset.tab) ? el.dataset.tab : 'internal' }); },
   'paper-add'(el) { if (!auth.session) return toast('Sign in to store papers'); openModal(paperModal(el.dataset.sid || ui.subjectId), { wide: true }); },
   'paper-unpick'(el) { ui.paperFiles.splice(+el.dataset.i, 1); const b = $('#pu-files'); if (b) b.innerHTML = paperFilesHTML(); },
   'paper-review'(el) { openModal(reviewModal(el.dataset.id), { wide: true }); },
   'rv-add'() { const box = $('#rv-rows'); const n = box.querySelectorAll('[data-rv-row]').length; box.insertAdjacentHTML('beforeend', reviewRowHTML({ id: uid(), q: `Q${n + 1}`, outcome: 'full' }, n)); box.lastElementChild.querySelector('.rv-topic').focus(); },
   'rv-remove'(el) { el.closest('[data-rv-row]').remove(); },
+  'report-pick'(el) { ui.reportId = el.dataset.id; render(); },
+  'report-add'() { openModal(reportAddModal()); },
+  'report-view'(el) { openViewer('report:' + el.dataset.id, 0); },
+  'report-delete'(el) { const r = state.reports.find(x => x.id === el.dataset.id); if (!r) return;
+    confirmModal(`Delete ${r.title}?`, 'The report file and its analysis will be deleted.', 'Delete', async () => {
+      if (r.file && auth.sb) { try { await auth.sb.storage.from('papers').remove([r.file.path]); } catch (e) { /* already gone */ } }
+      state.reports = state.reports.filter(x => x !== r); ui.reportId = null; commit(); toast('Report deleted'); }); },
   'paper-open'(el) { openViewer(el.dataset.pid, +el.dataset.i || 0); },
   'viewer-close'() { closeViewer(); },
   'viewer-step'(el) { stepViewer(+el.dataset.d); },
@@ -2411,6 +2524,9 @@ function syncSetupTarget(rowOrEl, form) {
 }
 
 const changes = {
+  'report-file'(el) { ui.reportFile = el.files[0] || null; const b = $('#ra-file'); if (b) b.textContent = ui.reportFile ? `${ui.reportFile.name} · ${(ui.reportFile.size / 1048576).toFixed(1)} MB` : 'No file chosen.'; },
+  async 'report-attach'(el) { const r = state.reports.find(x => x.id === el.dataset.id), f = el.files[0]; if (!r || !f || !auth.session) return;
+    toast('Uploading…'); try { r.file = await uploadReportFile(r.id, f); commit(); toast('Report attached'); } catch (e) { toast('Upload failed. Try again.'); } },
   'paper-files'(el) { ui.paperFiles = (ui.paperFiles || []).concat([...el.files]).slice(0, 20); el.value = ''; const b = $('#pu-files'); if (b) b.innerHTML = paperFilesHTML(); },
   'term-other'(el) { const f = el.closest('form');
     if (el.name === 'paper' && f.weight) { let w = null; try { w = JSON.parse(f.dataset.weights || '{}')[el.value] ?? null; } catch (e) { /* none */ } f.weight.value = w ?? ''; f.querySelectorAll('[data-action="term-weight"]').forEach(b => b.classList.toggle('active', +b.dataset.v === w)); }
@@ -2587,6 +2703,15 @@ const forms = {
     state.papers.push({ id, subjectId: s.id, title, kind, date: f.date.value || todayISO(), files: out, review: [] });
     ui.paperFiles = []; ui.view = 'subject'; ui.subjectId = s.id; ui.subjectTab = 'papers';
     commit(); openModal(reviewModal(id), { wide: true }); toast(`${title} saved. Now tag the topics.`);
+  },
+  async 'report-add'(f) {
+    const title = f.title.value.trim(); if (!title) return setError('Give the report a name.');
+    if (!ui.reportFile) return setError('Choose the report file.');
+    const btn = f.querySelector('button[type="submit"]'); btn.disabled = true; btn.textContent = 'Uploading…';
+    const id = uid(); let file;
+    try { file = await uploadReportFile(id, ui.reportFile); } catch (e) { btn.disabled = false; btn.textContent = 'Add report'; return setError('Upload failed. Check your connection and try again.'); }
+    state.reports.push({ id, title, school: '', term: '', date: f.date.value || todayISO(), file, summary: '', attendance: '', highlights: [], focus: [], strengths: [], subjects: [] });
+    ui.reportId = id; ui.view = 'reports'; closeModal(); commit(); toast(`${title} added`);
   },
   'paper-review'(f) {
     const p = state.papers.find(x => x.id === f.dataset.id); if (!p) return;
