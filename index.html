@@ -420,6 +420,13 @@ details.details > .details-body { padding: 0 22px 22px; }
 .topic-list li { padding: 9px 11px; border-radius: 10px; background: var(--surface-2); border-left: 3px solid var(--border); }
 .topic-list.focus li { border-left-color: var(--bad); } .topic-list.good li { border-left-color: var(--good); }
 .insight-card { border: 1px solid var(--primary-soft); }
+.paper-mini { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.paper-mini-btn { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 6px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: inherit; cursor: zoom-in; font: inherit; }
+.paper-mini-btn:hover { background: var(--surface-2); }
+.pm-thumb { flex: 0 0 auto; width: 36px; height: 46px; border-radius: 6px; overflow: hidden; background: var(--surface-2); display: flex; align-items: center; justify-content: center; font-size: .65rem; font-weight: 700; color: var(--muted); }
+.pm-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.pm-text { display: flex; flex-direction: column; min-width: 0; }
+.pm-text .strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.viewer-open { overflow: hidden; }
 .viewer { position: fixed; inset: 0; z-index: 1000; background: rgb(12, 14, 20); color: #fff; display: flex; flex-direction: column; animation: vfade .15s ease; }
 @keyframes vfade { from { opacity: 0; } to { opacity: 1; } }
@@ -499,7 +506,7 @@ body.viewer-open { overflow: hidden; }
    10 minutes after an update; version.json is never cached, so a mismatch reloads the new page.
    When publishing a change, update APP_VERSION here and "v" in version.json to the same new value. */
 (function () {
-  var APP_VERSION = '2026-12-15.7';
+  var APP_VERSION = '2026-12-16.1';
   try {
     fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
       if (!j || !j.v || j.v === APP_VERSION) return;
@@ -1748,9 +1755,13 @@ function viewPapers(all) {
   ${!auth.session ? signInPapers : `<div class="grid auto">${state.subjects.map(s => { const ps = papersOf(s.id), st = topicStats(ps);
     return `<div class="card clickable subject-card" data-action="open-subject" data-id="${s.id}" data-tab="papers" role="button" tabindex="0">
       <div class="head"><div class="title"><span class="dot" style="background:${color(s)}"></span><h3>${esc(s.name)}</h3></div><span class="xs muted">${ps.length} paper${ps.length === 1 ? '' : 's'}</span></div>
-      ${st.tagged ? `<div class="topic-h bad" style="margin-top:6px">${icon('target')}Focus on</div><div class="small">${st.focus.slice(0, 3).map(x => esc(x.topic)).join(' · ') || '—'}</div>
-        <div class="topic-h good" style="margin-top:8px">${icon('check')}Done well</div><div class="small">${st.good.slice(0, 3).map(x => esc(x.topic)).join(' · ') || '—'}</div>`
-        : `<p class="small muted" style="margin-top:8px">${ps.length ? 'No topics tagged yet.' : 'No papers yet.'}</p>`}
+      ${ps.length ? `<ul class="paper-mini">${ps.map(p => { const f = p.files.find(x => x.type !== 'application/pdf');
+        return `<li><button class="paper-mini-btn" data-action="paper-open" data-pid="${p.id}" data-i="0" title="View ${esc(p.title)}">
+          <span class="pm-thumb">${f ? `<img data-thumb="${esc(f.path)}" alt="" ${thumbs[f.path] ? `src="${esc(thumbs[f.path].url)}"` : ''}>` : p.files.length ? 'PDF' : '—'}</span>
+          <span class="pm-text"><span class="strong">${esc(p.title)}</span><span class="xs muted">${esc(paperKindLabel(p.kind))}${p.date ? ' · ' + esc(fmtDate(p.date)) : ''} · ${p.files.length} page${p.files.length === 1 ? '' : 's'}${p.review.length ? '' : ' · not tagged'}</span></span></button></li>`; }).join('')}</ul>`
+        : `<p class="small muted" style="margin-top:8px">No papers yet.</p>`}
+      ${st.tagged ? `<div class="topic-h bad" style="margin-top:10px">${icon('target')}Focus on</div><div class="small">${st.focus.slice(0, 3).map(x => esc(x.topic)).join(' · ') || '—'}</div>
+        <div class="topic-h good" style="margin-top:8px">${icon('check')}Done well</div><div class="small">${st.good.slice(0, 3).map(x => esc(x.topic)).join(' · ') || '—'}</div>` : ''}
     </div>`; }).join('')}</div>`}`;
 }
 function paperModal(sid) {
